@@ -31,6 +31,7 @@ import {
   FiTrendingUp,
   FiClock,
   FiAlertCircle,
+  FiAlertOctagon,
   FiCheckCircle,
 } from "react-icons/fi";
 import { FaRupeeSign } from "react-icons/fa";
@@ -116,11 +117,11 @@ function AccountsReportSkeleton() {
         ))}
       </Row>
 
-      {/* Section 2 Skeleton: Collections & Verification (4 Cards) */}
+      {/* Section 2 Skeleton: Collections & Target Tracking (3 Cards) */}
       <div className="presales_section_header" style={{ marginTop: 28 }}>
         <h2 className="presales_section_title">
           <TbTargetArrow style={{ color: "#059669" }} size={19} /> Collections &
-          Verification
+          Target Tracking
         </h2>
         <span
           className="presales_section_title_badge"
@@ -131,8 +132,64 @@ function AccountsReportSkeleton() {
       </div>
 
       <Row gutter={[16, 16]}>
-        {[1, 2, 3, 4].map((i) => (
-          <Col xs={24} sm={12} md={12} lg={6} xl={6} key={i}>
+        {[1, 2, 3].map((i) => (
+          <Col xs={24} sm={12} md={8} lg={8} xl={8} key={i}>
+            <div className="presales_stat_card">
+              <div className="presales_card_top">
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                >
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: 95, height: 14 }}
+                  />
+                  <Skeleton.Input
+                    active
+                    style={{ width: 110, height: 28, marginTop: 4 }}
+                  />
+                </div>
+                <Skeleton.Avatar
+                  active
+                  size={38}
+                  shape="square"
+                  style={{ borderRadius: 10 }}
+                />
+              </div>
+              <div className="presales_card_bottom">
+                <Skeleton.Input
+                  active
+                  size="small"
+                  style={{ width: 85, height: 16 }}
+                />
+                <Skeleton.Input
+                  active
+                  size="small"
+                  style={{ width: 55, height: 12 }}
+                />
+              </div>
+            </div>
+          </Col>
+        ))}
+      </Row>
+
+      {/* Section 3 Skeleton: Payment Verification & Audit Status (3 Cards) */}
+      <div className="presales_section_header" style={{ marginTop: 28 }}>
+        <h2 className="presales_section_title">
+          <HiOutlineShieldCheck style={{ color: "#7c3aed" }} size={19} />{" "}
+          Payment Verification & Audit Status
+        </h2>
+        <span
+          className="presales_section_title_badge"
+          style={{ background: "#f5f3ff", color: "#7c3aed" }}
+        >
+          Verified, Need to Verify & Rejected Collections
+        </span>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        {[1, 2, 3].map((i) => (
+          <Col xs={24} sm={12} md={8} lg={8} xl={8} key={i}>
             <div className="presales_stat_card">
               <div className="presales_card_top">
                 <div
@@ -235,12 +292,16 @@ export default function AccountsReport({
   // Backend API Data State (Only fields from API response)
   const [reportData, setReportData] = useState({
     sale_volume: 0,
+    gst_amount: 0,
+    course_fees: 0,
     collection: 0,
     total_collection: 0,
     new_payment_collection: 0,
     re_payment_collection: 0,
     pending_payment: 0,
     need_to_verify: 0,
+    verified: 0,
+    rejected: 0,
     admission_total: 0,
   });
 
@@ -416,12 +477,16 @@ export default function AccountsReport({
       if (apiData) {
         setReportData({
           sale_volume: Number(apiData.sale_volume) || 0,
+          gst_amount: Number(apiData.gst_amount) || 0,
+          course_fees: Number(apiData.course_fees) || 0,
           collection: Number(apiData.collection) || 0,
           total_collection: Number(apiData.total_collection) || 0,
           new_payment_collection: Number(apiData.new_payment) || 0,
           re_payment_collection: Number(apiData.re_payment) || 0,
           pending_payment: Number(apiData.pending_payment) || 0,
           need_to_verify: Number(apiData.need_to_verify) || 0,
+          verified: Number(apiData.verified) || 0,
+          rejected: Number(apiData.rejected) || 0,
           admission_total: Number(apiData.admission_total) || 0,
         });
       }
@@ -521,12 +586,16 @@ export default function AccountsReport({
 
   const accountsAnalytics = useMemo(() => {
     const saleVolume = Number(reportData.sale_volume) || 0;
+    const gstAmount = Number(reportData.gst_amount) || 0;
+    const courseFees = Number(reportData.course_fees) || 0;
     const collection = Number(reportData.collection) || 0;
     const totalCollection = Number(reportData.total_collection) || 0;
     const newPaymentCollection = Number(reportData.new_payment_collection) || 0;
     const rePaymentCollection = Number(reportData.re_payment_collection) || 0;
     const pendingPayment = Number(reportData.pending_payment) || 0;
     const needToVerify = Number(reportData.need_to_verify) || 0;
+    const verified = Number(reportData.verified) || 0;
+    const rejected = Number(reportData.rejected) || 0;
     const admissionTotal = Number(reportData.admission_total) || 0;
 
     // Inclusive calendar days difference calculation
@@ -543,6 +612,8 @@ export default function AccountsReport({
 
     // Daily Averages
     const saleVolumeDailyAvg = Math.round(saleVolume / daysDiff);
+    const courseFeesDailyAvg = Math.round(courseFees / daysDiff);
+    const gstAmountDailyAvg = Math.round(gstAmount / daysDiff);
     const collectionDailyAvg = Math.round(collection / daysDiff);
     const totalCollectionDailyAvg = Math.round(totalCollection / daysDiff);
     const newPaymentCollectionDailyAvg = Math.round(
@@ -553,12 +624,20 @@ export default function AccountsReport({
     );
     const pendingPaymentDailyAvg = Math.round(pendingPayment / daysDiff);
     const needToVerifyDailyAvg = Math.round(needToVerify / daysDiff);
+    const verifiedDailyAvg = Math.round(verified / daysDiff);
+    const rejectedDailyAvg = Math.round(rejected / daysDiff);
 
     // Percentage ratios relative to total sale volume
     const calcRatio = (amount) => {
       if (!saleVolume || saleVolume <= 0) return "0.0%";
       return `${((amount / saleVolume) * 100).toFixed(1)}%`;
     };
+
+    // Sale volume breakups percentages
+    const courseFeesPercent =
+      saleVolume > 0 ? ((courseFees / saleVolume) * 100).toFixed(1) : "0.0";
+    const gstAmountPercent =
+      saleVolume > 0 ? ((gstAmount / saleVolume) * 100).toFixed(1) : "0.0";
 
     // Collection Target (₹3L per day * number of filtered days) Evaluation
     const periodTarget = DAILY_COLLECTION_TARGET * daysDiff;
@@ -569,40 +648,70 @@ export default function AccountsReport({
         : "0.0";
     const targetDifference = Math.abs(totalCollection - periodTarget);
 
-    // Need to Verify percentage (relative to Total Collection, fallback to Sale Volume)
-    const verifyBase = totalCollection > 0 ? totalCollection : saleVolume;
+    // Verification pool and percentages
+    const verificationTotal = verified + needToVerify + rejected;
+    const verificationBase =
+      verificationTotal > 0
+        ? verificationTotal
+        : totalCollection > 0
+          ? totalCollection
+          : saleVolume;
+
+    const verifiedPercent =
+      verificationBase > 0
+        ? ((verified / verificationBase) * 100).toFixed(1)
+        : "0.0";
     const needToVerifyPercent =
-      verifyBase > 0 ? ((needToVerify / verifyBase) * 100).toFixed(1) : "0.0";
+      verificationBase > 0
+        ? ((needToVerify / verificationBase) * 100).toFixed(1)
+        : "0.0";
+    const rejectedPercent =
+      verificationBase > 0
+        ? ((rejected / verificationBase) * 100).toFixed(1)
+        : "0.0";
 
     const collectionRatioNum =
       saleVolume > 0 ? (collection / saleVolume) * 100 : 0;
     const pendingRatioNum =
       saleVolume > 0 ? (pendingPayment / saleVolume) * 100 : 0;
     const verifyRatioNum =
-      verifyBase > 0 ? (needToVerify / verifyBase) * 100 : 0;
+      verificationBase > 0 ? (needToVerify / verificationBase) * 100 : 0;
 
     return {
       saleVolume,
+      gstAmount,
+      courseFees,
       collection,
       totalCollection,
       newPaymentCollection,
       rePaymentCollection,
       pendingPayment,
       needToVerify,
+      verified,
+      rejected,
       admissionTotal,
       daysDiff,
       saleVolumeDailyAvg,
+      courseFeesDailyAvg,
+      gstAmountDailyAvg,
       collectionDailyAvg,
       totalCollectionDailyAvg,
       newPaymentCollectionDailyAvg,
       rePaymentCollectionDailyAvg,
       pendingPaymentDailyAvg,
       needToVerifyDailyAvg,
+      verifiedDailyAvg,
+      rejectedDailyAvg,
+      courseFeesPercent,
+      gstAmountPercent,
       periodTarget,
       isTargetAchieved,
       targetAchievementPercent,
       targetDifference,
+      verificationTotal,
+      verifiedPercent,
       needToVerifyPercent,
+      rejectedPercent,
       salesCollectionRatio: calcRatio(collection),
       collectionRatio: calcRatio(totalCollection),
       newPaymentRatio: calcRatio(newPaymentCollection),
@@ -740,6 +849,20 @@ export default function AccountsReport({
         `${Number(reportData.admission_total || 0).toLocaleString("en-IN")} ${Number(reportData.admission_total) === 1 ? "admission" : "admissions"}`,
       ]);
       rows.push([
+        "  - Course Fees (Breakup)",
+        reportData.course_fees,
+        `₹${Number(reportData.course_fees).toLocaleString("en-IN")}`,
+        `₹${Number(accountsAnalytics.courseFeesDailyAvg).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.courseFeesPercent}% of Sale Volume`,
+      ]);
+      rows.push([
+        "  - GST Amount 18% (Breakup)",
+        reportData.gst_amount,
+        `₹${Number(reportData.gst_amount).toLocaleString("en-IN")}`,
+        `₹${Number(accountsAnalytics.gstAmountDailyAvg).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.gstAmountPercent}% of Sale Volume`,
+      ]);
+      rows.push([
         "Collection",
         reportData.collection,
         `₹${Number(reportData.collection).toLocaleString("en-IN")}`,
@@ -755,8 +878,8 @@ export default function AccountsReport({
       ]);
       rows.push([]);
 
-      // 2. Collections & Verification
-      rows.push(["2. COLLECTIONS & VERIFICATION"]);
+      // 2. Collections & Target Performance
+      rows.push(["2. COLLECTIONS & TARGET PERFORMANCE"]);
       rows.push([
         "Metric Name",
         "Raw Amount (₹)",
@@ -785,12 +908,37 @@ export default function AccountsReport({
         `₹${Number(accountsAnalytics.totalCollectionDailyAvg).toLocaleString("en-IN")} / day`,
         `${accountsAnalytics.isTargetAchieved ? "Target Achieved" : "Below ₹3L/Day Target"} (${accountsAnalytics.targetAchievementPercent}% of ₹${Number(accountsAnalytics.periodTarget).toLocaleString("en-IN")})`,
       ]);
+      rows.push([]);
+
+      // 3. Payment Verification & Audit Status
+      rows.push(["3. PAYMENT VERIFICATION & AUDIT STATUS"]);
+      rows.push([
+        "Metric Name",
+        "Raw Amount (₹)",
+        "Formatted Amount",
+        "Daily Average",
+        "Status / Share",
+      ]);
+      rows.push([
+        "Verified Payments",
+        reportData.verified,
+        `₹${Number(reportData.verified).toLocaleString("en-IN")}`,
+        `₹${Number(accountsAnalytics.verifiedDailyAvg).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.verifiedPercent}% of Verified Pool`,
+      ]);
       rows.push([
         "Need to Verify",
         reportData.need_to_verify,
         `₹${Number(reportData.need_to_verify).toLocaleString("en-IN")}`,
         `₹${Number(accountsAnalytics.needToVerifyDailyAvg).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.needToVerifyPercent}% of Collection`,
+        `${accountsAnalytics.needToVerifyPercent}% Awaiting Review`,
+      ]);
+      rows.push([
+        "Rejected Payments",
+        reportData.rejected,
+        `₹${Number(reportData.rejected).toLocaleString("en-IN")}`,
+        `₹${Number(accountsAnalytics.rejectedDailyAvg).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.rejectedPercent}% Rejected`,
       ]);
       rows.push([]);
 
@@ -1112,22 +1260,90 @@ export default function AccountsReport({
           <Row gutter={[16, 16]}>
             {/* Card 1: Sale Volume */}
             <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_indigo">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Sale Volume</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#4f46e5" }}
-                      title={`₹${Number(reportData.sale_volume).toLocaleString("en-IN")}`}
-                    >
-                      ₹{Number(reportData.sale_volume).toLocaleString("en-IN")}
-                    </h3>
+              <div
+                className="presales_stat_card presales_theme_indigo"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  height: "100%",
+                }}
+              >
+                <div>
+                  <div className="presales_card_top">
+                    <div>
+                      <p className="presales_stat_label">Sale Volume</p>
+                      <h3
+                        className="presales_stat_value"
+                        style={{ color: "#4f46e5" }}
+                        title={`₹${Number(reportData.sale_volume).toLocaleString("en-IN")}`}
+                      >
+                        ₹
+                        {Number(reportData.sale_volume).toLocaleString("en-IN")}
+                      </h3>
+                    </div>
+                    <div className="presales_stat_icon_wrapper">
+                      <FiTrendingUp size={20} />
+                    </div>
                   </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FiTrendingUp size={20} />
+
+                  {/* Sale Volume Breakups: Course Fees & GST Amount */}
+                  <div className="accounts_sale_volume_breakup">
+                    <div className="accounts_breakup_col">
+                      <div className="accounts_breakup_header">
+                        <span
+                          className="accounts_breakup_dot"
+                          style={{ background: "#4f46e5" }}
+                        />
+                        <span className="accounts_breakup_title">
+                          Course Fees
+                        </span>
+                        <span className="accounts_breakup_pct">
+                          {accountsAnalytics.courseFeesPercent}%
+                        </span>
+                      </div>
+                      <p
+                        className="accounts_breakup_amount"
+                        style={{ color: "#1e293b" }}
+                        title={`Course Fees: ₹${Number(reportData.course_fees).toLocaleString("en-IN")} (${accountsAnalytics.courseFeesPercent}% of Sale Volume)`}
+                      >
+                        ₹
+                        {Number(reportData.course_fees).toLocaleString("en-IN")}
+                      </p>
+                    </div>
+
+                    <div className="accounts_breakup_divider" />
+
+                    <div
+                      className="accounts_breakup_col"
+                      style={{ textAlign: "right" }}
+                    >
+                      <div
+                        className="accounts_breakup_header"
+                        style={{ justifyContent: "flex-end" }}
+                      >
+                        <span
+                          className="accounts_breakup_dot"
+                          style={{ background: "#06b6d4" }}
+                        />
+                        <span className="accounts_breakup_title">
+                          GST (18%)
+                        </span>
+                        <span className="accounts_breakup_pct">
+                          {accountsAnalytics.gstAmountPercent}%
+                        </span>
+                      </div>
+                      <p
+                        className="accounts_breakup_amount"
+                        style={{ color: "#0891b2" }}
+                        title={`GST Amount: ₹${Number(reportData.gst_amount).toLocaleString("en-IN")} (${accountsAnalytics.gstAmountPercent}% of Sale Volume)`}
+                      >
+                        ₹{Number(reportData.gst_amount).toLocaleString("en-IN")}
+                      </p>
+                    </div>
                   </div>
                 </div>
+
                 <div className="presales_card_bottom">
                   <span className="presales_badge presales_avg_badge">
                     <HiOutlineSparkles size={13} />
@@ -1156,22 +1372,56 @@ export default function AccountsReport({
 
             {/* Card 2: Collection (Sales Realized) */}
             <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_emerald">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Collection</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#059669" }}
-                      title={`₹${Number(reportData.collection).toLocaleString("en-IN")}`}
-                    >
-                      ₹{Number(reportData.collection).toLocaleString("en-IN")}
-                    </h3>
+              <div
+                className="presales_stat_card presales_theme_emerald"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  height: "100%",
+                }}
+              >
+                <div>
+                  <div className="presales_card_top">
+                    <div>
+                      <p className="presales_stat_label">Collection</p>
+                      <h3
+                        className="presales_stat_value"
+                        style={{ color: "#059669" }}
+                        title={`₹${Number(reportData.collection).toLocaleString("en-IN")}`}
+                      >
+                        ₹{Number(reportData.collection).toLocaleString("en-IN")}
+                      </h3>
+                    </div>
+                    <div className="presales_stat_icon_wrapper">
+                      <FaRupeeSign size={20} />
+                    </div>
                   </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FaRupeeSign size={20} />
+
+                  {/* Realization Progress Bar */}
+                  <div className="accounts_metric_progress_wrap">
+                    <div className="accounts_metric_progress_bar">
+                      <div
+                        className="accounts_metric_progress_fill"
+                        style={{
+                          width: `${Math.min(100, accountsAnalytics.collectionRatioNum)}%`,
+                          background:
+                            "linear-gradient(90deg, #10b981 0%, #059669 100%)",
+                        }}
+                      />
+                    </div>
+                    <div className="accounts_metric_progress_lbls">
+                      <span>
+                        Realized: {accountsAnalytics.salesCollectionRatio}
+                      </span>
+                      <span>
+                        {accountsAnalytics.collectionRatioNum.toFixed(1)}% of
+                        Sales
+                      </span>
+                    </div>
                   </div>
                 </div>
+
                 <div className="presales_card_bottom">
                   <span className="presales_badge presales_avg_badge">
                     <FiCheckCircle size={12} />
@@ -1195,25 +1445,56 @@ export default function AccountsReport({
 
             {/* Card 3: Pending Payment */}
             <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_amber">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Pending Payment</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#d97706" }}
-                      title={`₹${Number(reportData.pending_payment).toLocaleString("en-IN")}`}
-                    >
-                      ₹
-                      {Number(reportData.pending_payment).toLocaleString(
-                        "en-IN",
-                      )}
-                    </h3>
+              <div
+                className="presales_stat_card presales_theme_amber"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  height: "100%",
+                }}
+              >
+                <div>
+                  <div className="presales_card_top">
+                    <div>
+                      <p className="presales_stat_label">Pending Payment</p>
+                      <h3
+                        className="presales_stat_value"
+                        style={{ color: "#d97706" }}
+                        title={`₹${Number(reportData.pending_payment).toLocaleString("en-IN")}`}
+                      >
+                        ₹
+                        {Number(reportData.pending_payment).toLocaleString(
+                          "en-IN",
+                        )}
+                      </h3>
+                    </div>
+                    <div className="presales_stat_icon_wrapper">
+                      <FiClock size={20} />
+                    </div>
                   </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FiClock size={20} />
+
+                  {/* Outstanding Progress Bar */}
+                  <div className="accounts_metric_progress_wrap">
+                    <div className="accounts_metric_progress_bar">
+                      <div
+                        className="accounts_metric_progress_fill"
+                        style={{
+                          width: `${Math.min(100, accountsAnalytics.pendingRatioNum)}%`,
+                          background:
+                            "linear-gradient(90deg, #f59e0b 0%, #d97706 100%)",
+                        }}
+                      />
+                    </div>
+                    <div className="accounts_metric_progress_lbls">
+                      <span>Outstanding: {accountsAnalytics.pendingRatio}</span>
+                      <span>
+                        {accountsAnalytics.pendingRatioNum.toFixed(1)}% of Sales
+                      </span>
+                    </div>
                   </div>
                 </div>
+
                 <div className="presales_card_bottom">
                   <span className="presales_badge presales_avg_badge">
                     <FiAlertCircle size={12} />
@@ -1237,12 +1518,12 @@ export default function AccountsReport({
           </Row>
 
           {/* ----------------------------------------------------------------
-              SECTION 2: Collections & Verification (4 Cards)
+              SECTION 2: Collections & Target Tracking (3 Cards)
               ---------------------------------------------------------------- */}
           <div className="presales_section_header" style={{ marginTop: 28 }}>
             <h2 className="presales_section_title">
               <TbTargetArrow style={{ color: "#059669" }} size={20} />{" "}
-              Collections & Verification
+              Collections & Target Tracking
             </h2>
             <span
               className="presales_section_title_badge"
@@ -1254,7 +1535,7 @@ export default function AccountsReport({
 
           <Row gutter={[16, 16]}>
             {/* Card 1: New payment Collection */}
-            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
               <div className="presales_stat_card presales_theme_sky">
                 <div className="presales_card_top">
                   <div>
@@ -1289,16 +1570,16 @@ export default function AccountsReport({
                   </span>
                   <span
                     className="presales_stat_subtext"
-                    title="New admission payments"
+                    title={`${accountsAnalytics.newPaymentRatio} of collection`}
                   >
-                    new admissions
+                    {accountsAnalytics.newPaymentRatio} new admissions
                   </span>
                 </div>
               </div>
             </Col>
 
             {/* Card 2: Re-Payment Collection */}
-            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
               <div className="presales_stat_card presales_theme_orange">
                 <div className="presales_card_top">
                   <div>
@@ -1331,16 +1612,16 @@ export default function AccountsReport({
                   </span>
                   <span
                     className="presales_stat_subtext"
-                    title="Installment collections"
+                    title={`${accountsAnalytics.rePaymentRatio} of collection`}
                   >
-                    installments
+                    {accountsAnalytics.rePaymentRatio} installments
                   </span>
                 </div>
               </div>
             </Col>
 
             {/* Card 3: Total Collection (with ₹3L Target Achievement Indicator) */}
-            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
               <div className="presales_stat_card presales_theme_emerald">
                 <div className="presales_card_top" style={{ marginBottom: 8 }}>
                   <div>
@@ -1434,16 +1715,95 @@ export default function AccountsReport({
                 </div>
               </div>
             </Col>
+          </Row>
 
-            {/* Card 4: Need to Verify (with % of Total Collection) */}
-            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
+          {/* ----------------------------------------------------------------
+              SECTION 3: Payment Verification & Audit Status (3 Cards)
+              ---------------------------------------------------------------- */}
+          <div className="presales_section_header" style={{ marginTop: 28 }}>
+            <h2 className="presales_section_title">
+              <HiOutlineShieldCheck style={{ color: "#7c3aed" }} size={20} />{" "}
+              Payment Verification & Audit Status
+            </h2>
+            <span
+              className="presales_section_title_badge"
+              style={{ background: "#f5f3ff", color: "#7c3aed" }}
+            >
+              Verified, Need to Verify & Rejected Collections
+            </span>
+          </div>
+
+          <Row gutter={[16, 16]}>
+            {/* Card 1: Verified Payments */}
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+              <div className="presales_stat_card presales_theme_emerald">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">Verified Payments</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#059669", marginTop: 4 }}
+                      title={`₹${Number(reportData.verified).toLocaleString("en-IN")}`}
+                    >
+                      ₹{Number(reportData.verified).toLocaleString("en-IN")}
+                    </h3>
+                  </div>
+                  <div className="presales_stat_icon_wrapper">
+                    <FiCheckCircle size={20} />
+                  </div>
+                </div>
+
+                {/* Percentage of Verification Pool */}
+                <div style={{ marginBottom: 4 }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      background: "#ecfdf5",
+                      color: "#059669",
+                      border: "1px solid #a7f3d0",
+                    }}
+                  >
+                    <FiCheckCircle size={11} />
+                    {accountsAnalytics.verifiedPercent}% Verified & Approved
+                  </span>
+                </div>
+
+                <div className="presales_card_bottom">
+                  <span className="presales_badge presales_avg_badge">
+                    <FiCheckCircle size={12} />
+                    <span className="presales_avg_label">Daily Avg:</span>
+                    <strong className="presales_avg_val">
+                      ₹
+                      {Number(
+                        accountsAnalytics.verifiedDailyAvg,
+                      ).toLocaleString("en-IN")}
+                    </strong>
+                  </span>
+                  <span
+                    className="presales_stat_subtext"
+                    title="Approved transactions"
+                  >
+                    approved & reconciled
+                  </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 2: Need to Verify */}
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
               <div className="presales_stat_card presales_theme_violet">
                 <div className="presales_card_top" style={{ marginBottom: 8 }}>
                   <div>
                     <p className="presales_stat_label">Need to Verify</p>
                     <h3
                       className="presales_stat_value"
-                      style={{ color: "#7c3aed" }}
+                      style={{ color: "#7c3aed", marginTop: 4 }}
                       title={`₹${Number(reportData.need_to_verify).toLocaleString("en-IN")}`}
                     >
                       ₹
@@ -1458,28 +1818,25 @@ export default function AccountsReport({
                 </div>
 
                 {/* Percentage of Need to Verify Amount */}
-                <Tooltip
-                  title={`₹${Number(reportData.need_to_verify).toLocaleString("en-IN")} awaiting verification (${accountsAnalytics.needToVerifyPercent}% of total collection)`}
-                >
-                  <div style={{ marginBottom: 4 }}>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                        fontSize: "11px",
-                        fontWeight: 600,
-                        background: "#f5f3ff",
-                        color: "#7c3aed",
-                        border: "1px solid #ddd6fe",
-                      }}
-                    >
-                      {accountsAnalytics.needToVerifyPercent}% of Collection
-                    </span>
-                  </div>
-                </Tooltip>
+                <div style={{ marginBottom: 4 }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      background: "#f5f3ff",
+                      color: "#7c3aed",
+                      border: "1px solid #ddd6fe",
+                    }}
+                  >
+                    <FiClock size={11} />
+                    {accountsAnalytics.needToVerifyPercent}% Awaiting Review
+                  </span>
+                </div>
 
                 <div className="presales_card_bottom">
                   <span className="presales_badge presales_avg_badge">
@@ -1496,7 +1853,68 @@ export default function AccountsReport({
                     className="presales_stat_subtext"
                     title="Awaiting verification"
                   >
-                    awaiting verify
+                    pending verification
+                  </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 3: Rejected Payments */}
+            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+              <div className="presales_stat_card presales_theme_rose">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">Rejected Payments</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#e11d48", marginTop: 4 }}
+                      title={`₹${Number(reportData.rejected).toLocaleString("en-IN")}`}
+                    >
+                      ₹{Number(reportData.rejected).toLocaleString("en-IN")}
+                    </h3>
+                  </div>
+                  <div className="presales_stat_icon_wrapper">
+                    <FiAlertOctagon size={20} />
+                  </div>
+                </div>
+
+                {/* Percentage of Rejected Amount */}
+                <div style={{ marginBottom: 4 }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      background: "#fff1f2",
+                      color: "#e11d48",
+                      border: "1px solid #fecdd3",
+                    }}
+                  >
+                    <FiAlertOctagon size={11} />
+                    {accountsAnalytics.rejectedPercent}% Rejected
+                  </span>
+                </div>
+
+                <div className="presales_card_bottom">
+                  <span className="presales_badge presales_avg_badge">
+                    <FiAlertOctagon size={12} />
+                    <span className="presales_avg_label">Daily Avg:</span>
+                    <strong className="presales_avg_val">
+                      ₹
+                      {Number(
+                        accountsAnalytics.rejectedDailyAvg,
+                      ).toLocaleString("en-IN")}
+                    </strong>
+                  </span>
+                  <span
+                    className="presales_stat_subtext"
+                    title="Verification rejected"
+                  >
+                    declined / action required
                   </span>
                 </div>
               </div>

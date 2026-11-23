@@ -119,11 +119,25 @@ export default function Server() {
       inactiveClass: "customers_studentvefity_container",
     },
     {
+      label: "Awaiting Approval",
+      value: "Awaiting Approval",
+      countKey: "awaiting_approval",
+      activeClass: "customers_active_classschedule_container",
+      inactiveClass: "customers_classschedule_container",
+    },
+    {
       label: "Approval Rejected",
       value: "Approval Rejected",
       countKey: "approval_rejected",
       activeClass: "customers_active_escalated_container",
       inactiveClass: "customers_escalated_container",
+    },
+    {
+      label: "Ready to Pay",
+      value: "Approved",
+      countKey: "server_approved",
+      activeClass: "server_active_readytopay_container",
+      inactiveClass: "server_readytopay_container",
     },
     {
       label: "Purchased",
@@ -337,6 +351,21 @@ export default function Server() {
       },
     },
     {
+      title: "Raised By",
+      key: "ra_name",
+      dataIndex: "ra_name",
+      width: 90,
+      align: "center",
+      render: (text, record) => {
+        const ra = `${record.ra_view_user_id} - ${text}`;
+        return (
+          <div style={{ textAlign: "center", width: "100%" }}>
+            <OverflowTooltip title={ra} children={record.ra_view_user_id} />
+          </div>
+        );
+      },
+    },
+    {
       title: "Purchased At",
       key: "start_date",
       dataIndex: "trans_details",
@@ -545,10 +574,12 @@ export default function Server() {
                           className="customers_statuscheckbox"
                           checked={false}
                           onChange={(e) => {
-                            if (record.status == "Requested") {
+                            if (permissions.includes("Raise Server")) {
                               setIsOpenRaiseModal(true);
                               setServerDetails(record);
                               getCustomerData(record.customer_id);
+                            } else {
+                              CommonMessage("error", "Access Denied");
                             }
                           }}
                         >
@@ -831,6 +862,7 @@ export default function Server() {
       hiddenKeys = [
         "server_raise_date",
         "raised_before",
+        "ra_name",
         "expires_in",
         "server_name",
         "server_cost",
@@ -847,7 +879,12 @@ export default function Server() {
         "start_date",
         "issued_date",
       ];
-    } else if (status === "Awaiting Verify" || status === "Approval Rejected") {
+    } else if (
+      status === "Awaiting Verify" ||
+      status === "Awaiting Approval" ||
+      status === "Approval Rejected" ||
+      status === "Approved"
+    ) {
       hiddenKeys = ["start_date", "expires_in", "issued_date"];
     } else if (status === "Purchased" || status === "Issued") {
       hiddenKeys =
@@ -860,6 +897,23 @@ export default function Server() {
       hiddenKeys = ["expires_in"];
     }
 
+    // Check permission
+    const hasServerCostPermission = permissions?.includes(
+      "Show Server Cost & Vendor",
+    );
+
+    if (!hasServerCostPermission) {
+      hiddenKeys.push("server_cost", "vendor_id");
+    }
+
+    //hide sale executive for Server Admin
+    const getLoginUserDetails = localStorage.getItem("loginUserDetails");
+    const convertAsJson = JSON.parse(getLoginUserDetails);
+    if (convertAsJson.user_id.startsWith("SER")) {
+      hiddenKeys.push("created_by");
+    }
+
+    //final filter
     return cols.filter(
       (col) =>
         !hiddenKeys.includes(col.key) && !hiddenKeys.includes(col.dataIndex),
@@ -911,7 +965,7 @@ export default function Server() {
   }, [drawerColumns]);
 
   useEffect(() => {
-    if (childUsers.length > 0 && !mounted.current) {
+    if (permissions.length > 0 && !mounted.current) {
       mounted.current = true;
       setSubUsers(downlineUsers);
       const PreviousAndCurrentDate = getPreviousYearDec26ToCurrentYearDec25();
@@ -923,7 +977,7 @@ export default function Server() {
       setLoginUserId(convertAsJson?.user_id);
       getAllDownlineUsersData(convertAsJson?.user_id);
     }
-  }, [childUsers]);
+  }, [permissions]);
 
   useEffect(() => {
     const handler = async (e) => {
@@ -2062,6 +2116,7 @@ export default function Server() {
                   ref={serverUpdateDetailsRef}
                   serverDetails={serverDetails}
                   drawerStatus={drawerStatus}
+                  customerDetails={customerDetails}
                   setButtonLoading={setButtonLoading}
                   callgetServerApi={() => {
                     drawerReset();

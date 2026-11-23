@@ -1,10 +1,9 @@
-import React, {
-  useState,
-  forwardRef,
-  useImperativeHandle,
-  useEffect,
-} from "react";
-import { Row, Col } from "antd";
+import React, { useState, forwardRef, useImperativeHandle } from "react";
+import { Row, Col, Tooltip } from "antd";
+import moment from "moment";
+import { IoLocationOutline } from "react-icons/io5";
+import { HiOutlineBuildingOffice2 } from "react-icons/hi2";
+import { HiOutlineCalendar } from "react-icons/hi";
 import CommonInputField from "../Common/CommonInputField";
 import CommonOutlinedInput from "../Common/CommonOutlinedInput";
 import CommonSelectField from "../Common/CommonSelectField";
@@ -18,10 +17,17 @@ import {
 import { formatToBackendIST, selectValidator } from "../Common/Validation";
 import { CommonMessage } from "../Common/CommonMessage";
 import ServerTransCollapse from "./ServerTransCollapse";
+import "./styles.css";
 
 const ServerUpdateDetails = forwardRef(
   (
-    { serverDetails, drawerStatus, setButtonLoading, callgetServerApi },
+    {
+      serverDetails,
+      customerDetails,
+      drawerStatus,
+      setButtonLoading,
+      callgetServerApi,
+    },
     ref,
   ) => {
     const [vendorName, setVendorName] = useState("");
@@ -167,13 +173,72 @@ const ServerUpdateDetails = forwardRef(
         await inserCustomerTrack(payload);
       } catch (error) {
         console.log("server track error", error);
-      } finally {
       }
     };
+
+    const placeOfSale = customerDetails?.place_of_sale_name || "-";
+    const placeOfService = customerDetails?.place_of_service_name || "-";
+    const formattedClassStartDate = customerDetails?.classGoing_start_date
+      ? moment(customerDetails.classGoing_start_date).format("DD/MM/YYYY")
+      : "-";
 
     return (
       <div>
         <>
+          {/* Customer Enrollment Highlights (Place of Sale, Place of Service, Class Start Date) */}
+          <div className="server_update_customer_highlights">
+            <Row gutter={[16, 12]}>
+              <Col xs={24} sm={8}>
+                <div className="server_update_highlight_item">
+                  <div className="server_update_highlight_icon_box sale">
+                    <IoLocationOutline size={17} />
+                  </div>
+                  <div className="server_update_highlight_content">
+                    <p className="server_update_highlight_label">
+                      Place of Sale
+                    </p>
+                    <p className="server_update_highlight_value">
+                      {placeOfSale}
+                    </p>
+                  </div>
+                </div>
+              </Col>
+
+              <Col xs={24} sm={8}>
+                <div className="server_update_highlight_item">
+                  <div className="server_update_highlight_icon_box service">
+                    <HiOutlineBuildingOffice2 size={17} />
+                  </div>
+                  <div className="server_update_highlight_content">
+                    <p className="server_update_highlight_label">
+                      Place of Service
+                    </p>
+
+                    <p className="server_update_highlight_value">
+                      {placeOfService}
+                    </p>
+                  </div>
+                </div>
+              </Col>
+
+              <Col xs={24} sm={8}>
+                <div className="server_update_highlight_item">
+                  <div className="server_update_highlight_icon_box date">
+                    <HiOutlineCalendar size={17} />
+                  </div>
+                  <div className="server_update_highlight_content">
+                    <p className="server_update_highlight_label">
+                      Class Start Date
+                    </p>
+                    <p className="server_update_highlight_value">
+                      {formattedClassStartDate}
+                    </p>
+                  </div>
+                </div>
+              </Col>
+            </Row>
+          </div>
+
           <p className="customer_statusupdate_adddetails_heading">
             Previous History
           </p>

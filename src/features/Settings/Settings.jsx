@@ -387,6 +387,7 @@ export default function Settings() {
       const serverCustomOrder = [
         "Server Page",
         "View All Candidate Server Details",
+        "Raise Server",
         "Server Details Update",
         "Server Approve",
         "Server Purchase",
