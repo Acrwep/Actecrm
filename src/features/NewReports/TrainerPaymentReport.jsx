@@ -31,6 +31,8 @@ import {
   FiUsers,
   FiArrowRight,
   FiCalendar,
+  FiChevronUp,
+  FiChevronDown,
 } from "react-icons/fi";
 import { FaRupeeSign, FaMoneyBillWave } from "react-icons/fa";
 import {
@@ -38,6 +40,7 @@ import {
   HiOutlineSparkles,
   HiOutlineAcademicCap,
   HiOutlineShieldCheck,
+  HiOutlineTrophy,
 } from "react-icons/hi2";
 import { TbReportAnalytics, TbTargetArrow } from "react-icons/tb";
 import {
@@ -217,7 +220,49 @@ function TrainerPaymentReportSkeleton() {
         ))}
       </Row>
 
-      {/* 4. Disbursement Reach & Turnaround (TAT) Skeleton (4 Compact Cards) */}
+      {/* 4. Top 10 Best-Selling Courses Skeleton */}
+      <div className="presales_section_header" style={{ marginTop: 28 }}>
+        <h2 className="presales_section_title">
+          <HiOutlineTrophy style={{ color: "#d97706" }} size={18} /> Top 10
+          Best-Selling Courses
+        </h2>
+        <span className="presales_section_title_badge">
+          Demand & Distribution Analysis
+        </span>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Col xs={24} md={12} key={i}>
+            <div className="admission_course_card">
+              <Skeleton.Input active style={{ width: "100%", height: 35 }} />
+            </div>
+          </Col>
+        ))}
+      </Row>
+
+      {/* 5. Top 10 Trainers Leaderboard Skeleton */}
+      <div className="presales_section_header" style={{ marginTop: 28 }}>
+        <h2 className="presales_section_title">
+          <FiUsers style={{ color: "#0284c7" }} size={18} /> Top 10 Trainers
+          Leaderboard
+        </h2>
+        <span className="presales_section_title_badge">
+          Remuneration & Claims Leaderboard
+        </span>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Col xs={24} md={12} key={i}>
+            <div className="admission_course_card">
+              <Skeleton.Input active style={{ width: "100%", height: 35 }} />
+            </div>
+          </Col>
+        ))}
+      </Row>
+
+      {/* 6. Disbursement Reach & Turnaround (TAT) Skeleton (4 Compact Cards) */}
       <div className="presales_section_header" style={{ marginTop: 26 }}>
         <h2 className="presales_section_title">
           <FiUsers style={{ color: "#0284c7" }} size={19} /> Disbursement Reach
@@ -324,6 +369,10 @@ export default function TrainerPaymentReport({
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [courseFilterType, setCourseFilterType] = useState("courseResult"); // "courseResult" | "company"
+  const [showAllCourses, setShowAllCourses] = useState(false);
+  const [trainerFilterType, setTrainerFilterType] = useState("amount"); // "amount" | "payments"
+  const [showAllTrainers, setShowAllTrainers] = useState(false);
 
   // Raw API Data State
   const [reportCounts, setReportCounts] = useState({
@@ -360,6 +409,9 @@ export default function TrainerPaymentReport({
     classroom_total_amount: 0,
     class_mode_avgDays: 0,
     class_mode_percentage: 0,
+    courseResult: [],
+    companies_top_10_courses: [],
+    top_10_trainers: [],
   });
   const [paymentRequests, setPaymentRequests] = useState([]);
   const [statusCounts, setStatusCounts] = useState({
@@ -519,6 +571,17 @@ export default function TrainerPaymentReport({
           !isNaN(Number(apiData.class_mode_percentage))
             ? Number(apiData.class_mode_percentage)
             : 0,
+        courseResult: Array.isArray(apiData.courseResult)
+          ? apiData.courseResult
+          : [],
+        companies_top_10_courses: Array.isArray(
+          apiData.companies_top_10_courses,
+        )
+          ? apiData.companies_top_10_courses
+          : [],
+        top_10_trainers: Array.isArray(apiData.top_10_trainers)
+          ? apiData.top_10_trainers
+          : [],
       });
 
       setStatusCounts({
@@ -861,8 +924,12 @@ export default function TrainerPaymentReport({
       customersPaidCount,
       amountDistributed,
       amountDistributedDailyAvg: Math.round(amountDistributed / daysDiff),
-      // Daily Averages
+      // Daily Averages & Per-Claim Average
       claimedDailyAvg: Math.round(totalPayoutClaimed / daysDiff),
+      claimedAvg:
+        totalClaimsCount > 0
+          ? Math.round(totalPayoutClaimed / totalClaimsCount)
+          : 0,
       disbursedDailyAvg: Math.round(totalDisbursed / daysDiff),
       readyToPayDailyAvg: Math.round(readyToPayAmount / daysDiff),
       awaitingApprovalDailyAvg: Math.round(claimedAmount / daysDiff),
@@ -888,6 +955,118 @@ export default function TrainerPaymentReport({
       class_mode_percentage: onTimeRate,
     };
   }, [reportCounts, paymentRequests, statusCounts, selectedDates]);
+
+  // ---------------------------------------------------------------------------
+  // Top 10 Best-Selling Courses Leaderboard Data Model
+  // Maps directly from courseResult / companies_top_10_courses from API
+  // ---------------------------------------------------------------------------
+  const topCourses = useMemo(() => {
+    const activeCoursesRaw =
+      courseFilterType === "company"
+        ? reportCounts?.companies_top_10_courses || []
+        : reportCounts?.courseResult || [];
+
+    const sortedCourses = [...activeCoursesRaw].sort(
+      (a, b) =>
+        (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+        (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+    );
+
+    const coursesToMap =
+      courseFilterType === "company"
+        ? sortedCourses.slice(0, 10)
+        : sortedCourses;
+
+    const totalPaymentsInList = coursesToMap.reduce(
+      (acc, c) => acc + (Number(c.payment_count) || 0),
+      0,
+    );
+
+    return coursesToMap.map((c, idx) => {
+      const paymentCount = Number(c.payment_count) || 0;
+      const customerCount = Number(c.customer_count) || 0;
+      const rank = idx + 1;
+      const demand =
+        rank === 1
+          ? "🔥 Highest Demand"
+          : rank <= 3
+            ? "🔥 High Demand"
+            : "▲ Consistent";
+
+      return {
+        id: c.course_id || idx + 1,
+        rank,
+        name: c.course_name || "Unknown Course",
+        payment_count: paymentCount,
+        customer_count: customerCount,
+        demand,
+      };
+    });
+  }, [reportCounts, courseFilterType]);
+
+  const maxCourseCount = Math.max(
+    1,
+    ...(topCourses.map((c) => c.payment_count) || [1]),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Top 10 Trainers Leaderboard Data Model
+  // Maps directly from top_10_trainers from API
+  // ---------------------------------------------------------------------------
+  const topTrainersList = useMemo(() => {
+    const rawList = Array.isArray(reportCounts?.top_10_trainers)
+      ? reportCounts.top_10_trainers
+      : [];
+
+    const sortedTrainers = [...rawList].sort((a, b) => {
+      if (trainerFilterType === "payments") {
+        return (
+          (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+          (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0)
+        );
+      }
+      return (
+        (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0) ||
+        (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0)
+      );
+    });
+
+    const listToMap = sortedTrainers.slice(0, 10);
+
+    const totalPaidInList = listToMap.reduce(
+      (acc, t) => acc + (Number(t.paid_amount) || 0),
+      0,
+    );
+
+    return listToMap.map((t, idx) => {
+      const paidAmount = Number(t.paid_amount) || 0;
+      const paymentCount = Number(t.payment_count) || 0;
+      const rank = idx + 1;
+      const demand =
+        rank === 1
+          ? "🏆 Top Remuneration"
+          : rank <= 3
+            ? "⭐ Star Trainer"
+            : "✓ High Performer";
+
+      return {
+        id: t.trainer_id || idx + 1,
+        rank,
+        trainer_name: t.trainer_name || "Trainer",
+        course_name: t.course_name || "Course",
+        payment_count: paymentCount,
+        paid_amount: paidAmount,
+        demand,
+      };
+    });
+  }, [reportCounts, trainerFilterType]);
+
+  const maxTrainerMetric = Math.max(
+    1,
+    ...(topTrainersList.map((t) =>
+      trainerFilterType === "payments" ? t.payment_count : t.paid_amount,
+    ) || [1]),
+  );
 
   // ---------------------------------------------------------------------------
   // PDF Export
@@ -1004,7 +1183,7 @@ export default function TrainerPaymentReport({
       rows.push([
         "Total Payout Liability Claimed",
         `₹${analytics.totalPayoutClaimed.toLocaleString("en-IN")}`,
-        `₹${analytics.claimedDailyAvg.toLocaleString("en-IN")} / day`,
+        `₹${analytics.claimedAvg.toLocaleString("en-IN")} / claim`,
         "100.0%",
       ]);
       rows.push([
@@ -1117,6 +1296,48 @@ export default function TrainerPaymentReport({
         `${analytics.onTimeRate || 0}%`,
         "SLA Compliance Rate",
       ]);
+      rows.push([]);
+
+      // 4. Top Best-Selling Courses Leaderboard
+      rows.push(["4. TOP BEST-SELLING COURSES (DEMAND & DISTRIBUTION)"]);
+      rows.push([
+        "Rank",
+        "Course Name",
+        "Payments Count",
+        "Students Trained",
+        "Demand Indicator",
+      ]);
+      topCourses.forEach((c) => {
+        rows.push([
+          c.rank,
+          c.name,
+          c.payment_count,
+          c.customer_count,
+          c.demand,
+        ]);
+      });
+      rows.push([]);
+
+      // 5. Top 10 Trainers Leaderboard
+      rows.push(["5. TOP 10 TRAINERS LEADERBOARD"]);
+      rows.push([
+        "Rank",
+        "Trainer Name",
+        "Course",
+        "Paid Amount (₹)",
+        "Payment Count",
+        "Performance Badge",
+      ]);
+      topTrainersList.forEach((t) => {
+        rows.push([
+          t.rank,
+          t.trainer_name,
+          t.course_name,
+          `₹${t.paid_amount.toLocaleString("en-IN")}`,
+          t.payment_count,
+          t.demand,
+        ]);
+      });
       rows.push([]);
 
       paymentRequests.forEach((req) => {
@@ -1412,11 +1633,14 @@ export default function TrainerPaymentReport({
                   </div>
                 </div>
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`Average per claim: ₹${analytics.totalPayoutClaimed.toLocaleString("en-IN")} / ${analytics.totalPayoutClaimedCount || 0} claims`}
+                  >
                     <HiOutlineSparkles size={13} />
-                    <span className="presales_avg_label">Daily Avg:</span>
+                    <span className="presales_avg_label">Average:</span>
                     <strong className="presales_avg_val">
-                      ₹{analytics.claimedDailyAvg.toLocaleString("en-IN")}
+                      ₹{analytics.claimedAvg.toLocaleString("en-IN")}
                     </strong>
                   </span>
                   <span
@@ -1462,8 +1686,7 @@ export default function TrainerPaymentReport({
                     className="presales_stat_subtext"
                     title={`${analytics.linkSentCount} unclaimed links`}
                   >
-                    {analytics.linkSentCount}{" "}
-                    {analytics.linkSentCount === 1 ? "link" : "links"} sent
+                    {analytics.linkSentCount} unclaimed
                   </span>
                 </div>
               </div>
@@ -1474,7 +1697,7 @@ export default function TrainerPaymentReport({
               <div className="presales_stat_card presales_theme_violet">
                 <div className="presales_card_top">
                   <div>
-                    <p className="presales_stat_label">Claimed (Pending HR)</p>
+                    <p className="presales_stat_label">Claimed</p>
                     <h3
                       className="presales_stat_value"
                       style={{ color: "#7c3aed" }}
@@ -2113,8 +2336,471 @@ export default function TrainerPaymentReport({
             </Col>
           </Row>
 
+          {/* ====================================================================
+              4. TOP 10 BEST-SELLING COURSES LEADERBOARD (Matching AdmissionReport.jsx)
+              ==================================================================== */}
+          <div
+            className="presales_section_header"
+            style={{
+              marginTop: 28,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <h2 className="presales_section_title">
+                <HiOutlineTrophy style={{ color: "#d97706" }} size={20} />{" "}
+                {courseFilterType === "company"
+                  ? "Top 10 Company-Wide Best-Selling Courses"
+                  : topCourses.length > 10
+                    ? "Best-Selling Courses"
+                    : "Top 10 Best-Selling Courses"}
+              </h2>
+              <span className="presales_section_title_badge">
+                {courseFilterType === "company"
+                  ? "Company-Wide Benchmark"
+                  : topCourses.length <= 5
+                    ? `Showing ${topCourses.length} Courses`
+                    : showAllCourses || isExporting
+                      ? `Showing All ${topCourses.length} Courses`
+                      : "Showing Top 5 Courses"}
+              </span>
+            </div>
+
+            {/* Filter Toggle Buttons matching AdmissionReport */}
+            <div
+              className="postsales_datetype_toggle"
+              style={{
+                width: "auto",
+                padding: "3px 4px",
+                background: "#f1f5f9",
+                borderRadius: 8,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 2,
+              }}
+            >
+              <button
+                type="button"
+                className={`postsales_toggle_btn ${courseFilterType === "courseResult" ? "active" : ""}`}
+                onClick={() => {
+                  setCourseFilterType("courseResult");
+                  setShowAllCourses(false);
+                }}
+                style={{
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  borderRadius: 6,
+                  fontWeight: courseFilterType === "courseResult" ? 700 : 600,
+                  cursor: "pointer",
+                }}
+              >
+                Top 10 Best-Selling Courses
+              </button>
+              <button
+                type="button"
+                className={`postsales_toggle_btn ${courseFilterType === "company" ? "active" : ""}`}
+                onClick={() => {
+                  setCourseFilterType("company");
+                  setShowAllCourses(false);
+                }}
+                style={{
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  borderRadius: 6,
+                  fontWeight: courseFilterType === "company" ? 700 : 600,
+                  cursor: "pointer",
+                }}
+              >
+                Top 10 Company-Wide Best-Selling Courses
+              </button>
+            </div>
+          </div>
+
+          {topCourses.length === 0 ? (
+            <div
+              style={{
+                textAlign: "center",
+                padding: "36px 16px",
+                background: "#f8fafc",
+                borderRadius: "12px",
+                border: "1px dashed #cbd5e1",
+                color: "#64748b",
+                marginBottom: 16,
+              }}
+            >
+              No course payment data found for the selected criteria.
+            </div>
+          ) : (
+            <Row gutter={[16, 16]}>
+              {(showAllCourses || isExporting
+                ? topCourses
+                : topCourses.slice(0, 5)
+              ).map((course) => {
+                const rankClass =
+                  course.rank === 1
+                    ? "rank_1"
+                    : course.rank === 2
+                      ? "rank_2"
+                      : course.rank === 3
+                        ? "rank_3"
+                        : "rank_standard";
+
+                const cardClass =
+                  course.rank === 1
+                    ? "top_1"
+                    : course.rank === 2
+                      ? "top_2"
+                      : course.rank === 3
+                        ? "top_3"
+                        : "";
+
+                const barWidthPercent =
+                  (course.payment_count / maxCourseCount) * 100;
+
+                return (
+                  <Col xs={24} sm={24} md={12} key={course.id || course.rank}>
+                    <div className={`admission_course_card ${cardClass}`}>
+                      <div className="admission_course_top_row">
+                        <div className="admission_course_left">
+                          <div className={`admission_rank_badge ${rankClass}`}>
+                            {course.rank <= 3 ? `#${course.rank}` : course.rank}
+                          </div>
+                          <div className="admission_course_info">
+                            <h4
+                              className="admission_course_title"
+                              title={course.name}
+                            >
+                              {course.name}
+                            </h4>
+                          </div>
+                        </div>
+
+                        <div className="admission_course_count_box">
+                          <span className="admission_course_count">
+                            {course.payment_count}
+                          </span>
+                          <span className="admission_course_count_lbl">
+                            Payments
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Relative Popularity Fill Bar */}
+                      <div className="admission_course_progress_track">
+                        <div
+                          className="admission_course_progress_fill"
+                          style={{
+                            width: `${barWidthPercent}%`,
+                            background:
+                              course.rank === 1
+                                ? "linear-gradient(90deg, #f59e0b 0%, #d97706 100%)"
+                                : course.rank === 2
+                                  ? "linear-gradient(90deg, #f97316 0%, #ea580c 100%)"
+                                  : course.rank === 3
+                                    ? "linear-gradient(90deg, #fb923c 0%, #ea580c 100%)"
+                                    : "linear-gradient(90deg, #10b981 0%, #059669 100%)",
+                          }}
+                        />
+                      </div>
+
+                      <div className="admission_course_footer">
+                        <span className="admission_course_share_pill">
+                          {course.customer_count} Students Trained
+                        </span>
+                        <span className="admission_demand_pill">
+                          {course.demand}
+                        </span>
+                      </div>
+                    </div>
+                  </Col>
+                );
+              })}
+            </Row>
+          )}
+
+          {topCourses.length > 5 && !isExporting && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                marginTop: 18,
+                marginBottom: 6,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowAllCourses(!showAllCourses)}
+                className="admission_show_more_btn"
+              >
+                {showAllCourses ? (
+                  <>
+                    Show Less <FiChevronUp size={16} />
+                  </>
+                ) : (
+                  <>
+                    Show All {topCourses.length} Courses (
+                    {topCourses.length - 5} More) <FiChevronDown size={16} />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* ====================================================================
+              5. TOP 10 TRAINERS LEADERBOARD
+              ==================================================================== */}
+          <div
+            className="presales_section_header"
+            style={{
+              marginTop: 28,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <h2 className="presales_section_title">
+                <FiUsers style={{ color: "#0284c7" }} size={20} /> Top 10
+                Trainers Leaderboard
+              </h2>
+              <span className="presales_section_title_badge">
+                {topTrainersList.length <= 5
+                  ? `Showing ${topTrainersList.length} Trainers`
+                  : showAllTrainers || isExporting
+                    ? `Showing All ${topTrainersList.length} Trainers`
+                    : "Showing Top 5 Trainers"}
+              </span>
+            </div>
+
+            {/* Filter Toggle Buttons matching AdmissionReport */}
+            <div
+              className="postsales_datetype_toggle"
+              style={{
+                width: "auto",
+                padding: "3px 4px",
+                background: "#f1f5f9",
+                borderRadius: 8,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 2,
+              }}
+            >
+              <button
+                type="button"
+                className={`postsales_toggle_btn ${trainerFilterType === "amount" ? "active" : ""}`}
+                onClick={() => {
+                  setTrainerFilterType("amount");
+                  setShowAllTrainers(false);
+                }}
+                style={{
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  borderRadius: 6,
+                  fontWeight: trainerFilterType === "amount" ? 700 : 600,
+                  cursor: "pointer",
+                }}
+              >
+                By Disbursed Amount
+              </button>
+              <button
+                type="button"
+                className={`postsales_toggle_btn ${trainerFilterType === "payments" ? "active" : ""}`}
+                onClick={() => {
+                  setTrainerFilterType("payments");
+                  setShowAllTrainers(false);
+                }}
+                style={{
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  borderRadius: 6,
+                  fontWeight: trainerFilterType === "payments" ? 700 : 600,
+                  cursor: "pointer",
+                }}
+              >
+                By Payment Count
+              </button>
+            </div>
+          </div>
+
+          {topTrainersList.length === 0 ? (
+            <div
+              style={{
+                textAlign: "center",
+                padding: "36px 16px",
+                background: "#f8fafc",
+                borderRadius: "12px",
+                border: "1px dashed #cbd5e1",
+                color: "#64748b",
+                marginBottom: 16,
+              }}
+            >
+              No trainer payout data found for the selected criteria.
+            </div>
+          ) : (
+            <Row gutter={[16, 16]}>
+              {(showAllTrainers || isExporting
+                ? topTrainersList
+                : topTrainersList.slice(0, 5)
+              ).map((trainer) => {
+                const rankClass =
+                  trainer.rank === 1
+                    ? "rank_1"
+                    : trainer.rank === 2
+                      ? "rank_2"
+                      : trainer.rank === 3
+                        ? "rank_3"
+                        : "rank_standard";
+
+                const cardClass =
+                  trainer.rank === 1
+                    ? "top_1"
+                    : trainer.rank === 2
+                      ? "top_2"
+                      : trainer.rank === 3
+                        ? "top_3"
+                        : "";
+
+                const metricVal =
+                  trainerFilterType === "payments"
+                    ? trainer.payment_count
+                    : trainer.paid_amount;
+                const barWidthPercent = (metricVal / maxTrainerMetric) * 100;
+
+                return (
+                  <Col xs={24} sm={24} md={12} key={trainer.id || trainer.rank}>
+                    <div className={`admission_course_card ${cardClass}`}>
+                      <div className="admission_course_top_row">
+                        <div className="admission_course_left">
+                          <div className={`admission_rank_badge ${rankClass}`}>
+                            {trainer.rank <= 3
+                              ? `#${trainer.rank}`
+                              : trainer.rank}
+                          </div>
+                          <div className="admission_course_info">
+                            <h4
+                              className="admission_course_title"
+                              title={trainer.trainer_name}
+                            >
+                              {trainer.trainer_name}
+                            </h4>
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                color: "#64748b",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {trainer.course_name}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="admission_course_count_box">
+                          <span
+                            className="admission_course_count"
+                            style={{
+                              color: "#059669",
+                              fontSize: "15px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            ₹
+                            {Number(trainer.paid_amount).toLocaleString(
+                              "en-IN",
+                            )}
+                          </span>
+                          <span className="admission_course_count_lbl">
+                            Disbursed
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Relative Popularity Fill Bar */}
+                      <div className="admission_course_progress_track">
+                        <div
+                          className="admission_course_progress_fill"
+                          style={{
+                            width: `${barWidthPercent}%`,
+                            background:
+                              trainer.rank === 1
+                                ? "linear-gradient(90deg, #0284c7 0%, #0369a1 100%)"
+                                : trainer.rank === 2
+                                  ? "linear-gradient(90deg, #0ea5e9 0%, #0284c7 100%)"
+                                  : trainer.rank === 3
+                                    ? "linear-gradient(90deg, #38bdf8 0%, #0284c7 100%)"
+                                    : "linear-gradient(90deg, #10b981 0%, #059669 100%)",
+                          }}
+                        />
+                      </div>
+
+                      <div className="admission_course_footer">
+                        <span className="admission_course_share_pill">
+                          {trainer.payment_count}{" "}
+                          {trainer.payment_count === 1 ? "Payment" : "Payments"}{" "}
+                          Claimed
+                        </span>
+                        <span className="admission_demand_pill">
+                          {trainer.demand}
+                        </span>
+                      </div>
+                    </div>
+                  </Col>
+                );
+              })}
+            </Row>
+          )}
+
+          {topTrainersList.length > 5 && !isExporting && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                marginTop: 18,
+                marginBottom: 6,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowAllTrainers(!showAllTrainers)}
+                className="admission_show_more_btn"
+              >
+                {showAllTrainers ? (
+                  <>
+                    Show Less <FiChevronUp size={16} />
+                  </>
+                ) : (
+                  <>
+                    Show All {topTrainersList.length} Trainers (
+                    {topTrainersList.length - 5} More){" "}
+                    <FiChevronDown size={16} />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
           {/* ----------------------------------------------------------------
-              SECTION 4: Disbursement Reach & Turnaround (TAT) - Very Bottom
+              SECTION 6: Disbursement Reach & Turnaround (TAT) - Very Bottom
               Combines: Trainers Paid, Customers Paid, Amount Distributed,
               and Disbursement Turnaround (TAT) with SLA targets
               ---------------------------------------------------------------- */}

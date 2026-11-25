@@ -612,6 +612,8 @@ export default function AccountsReport({
 
     // Daily Averages
     const saleVolumeDailyAvg = Math.round(saleVolume / daysDiff);
+    const saleVolumeAvgPerAdmission =
+      admissionTotal > 0 ? Math.round(saleVolume / admissionTotal) : 0;
     const courseFeesDailyAvg = Math.round(courseFees / daysDiff);
     const gstAmountDailyAvg = Math.round(gstAmount / daysDiff);
     const collectionDailyAvg = Math.round(collection / daysDiff);
@@ -692,6 +694,7 @@ export default function AccountsReport({
       admissionTotal,
       daysDiff,
       saleVolumeDailyAvg,
+      saleVolumeAvgPerAdmission,
       courseFeesDailyAvg,
       gstAmountDailyAvg,
       collectionDailyAvg,
@@ -845,7 +848,7 @@ export default function AccountsReport({
         "Sale Volume",
         reportData.sale_volume,
         `₹${Number(reportData.sale_volume).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.saleVolumeDailyAvg).toLocaleString("en-IN")} / day`,
+        `₹${Number(accountsAnalytics.saleVolumeAvgPerAdmission).toLocaleString("en-IN")} / admission`,
         `${Number(reportData.admission_total || 0).toLocaleString("en-IN")} ${Number(reportData.admission_total) === 1 ? "admission" : "admissions"}`,
       ]);
       rows.push([
@@ -1286,72 +1289,19 @@ export default function AccountsReport({
                       <FiTrendingUp size={20} />
                     </div>
                   </div>
-
-                  {/* Sale Volume Breakups: Course Fees & GST Amount */}
-                  <div className="accounts_sale_volume_breakup">
-                    <div className="accounts_breakup_col">
-                      <div className="accounts_breakup_header">
-                        <span
-                          className="accounts_breakup_dot"
-                          style={{ background: "#4f46e5" }}
-                        />
-                        <span className="accounts_breakup_title">
-                          Course Fees
-                        </span>
-                        <span className="accounts_breakup_pct">
-                          {accountsAnalytics.courseFeesPercent}%
-                        </span>
-                      </div>
-                      <p
-                        className="accounts_breakup_amount"
-                        style={{ color: "#1e293b" }}
-                        title={`Course Fees: ₹${Number(reportData.course_fees).toLocaleString("en-IN")} (${accountsAnalytics.courseFeesPercent}% of Sale Volume)`}
-                      >
-                        ₹
-                        {Number(reportData.course_fees).toLocaleString("en-IN")}
-                      </p>
-                    </div>
-
-                    <div className="accounts_breakup_divider" />
-
-                    <div
-                      className="accounts_breakup_col"
-                      style={{ textAlign: "right" }}
-                    >
-                      <div
-                        className="accounts_breakup_header"
-                        style={{ justifyContent: "flex-end" }}
-                      >
-                        <span
-                          className="accounts_breakup_dot"
-                          style={{ background: "#06b6d4" }}
-                        />
-                        <span className="accounts_breakup_title">
-                          GST (18%)
-                        </span>
-                        <span className="accounts_breakup_pct">
-                          {accountsAnalytics.gstAmountPercent}%
-                        </span>
-                      </div>
-                      <p
-                        className="accounts_breakup_amount"
-                        style={{ color: "#0891b2" }}
-                        title={`GST Amount: ₹${Number(reportData.gst_amount).toLocaleString("en-IN")} (${accountsAnalytics.gstAmountPercent}% of Sale Volume)`}
-                      >
-                        ₹{Number(reportData.gst_amount).toLocaleString("en-IN")}
-                      </p>
-                    </div>
-                  </div>
                 </div>
 
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`Average per admission: ₹${Number(reportData.sale_volume).toLocaleString("en-IN")} / ${Number(reportData.admission_total || 0).toLocaleString("en-IN")} admissions`}
+                  >
                     <HiOutlineSparkles size={13} />
-                    <span className="presales_avg_label">Daily Avg:</span>
+                    <span className="presales_avg_label">Average:</span>
                     <strong className="presales_avg_val">
                       ₹
                       {Number(
-                        accountsAnalytics.saleVolumeDailyAvg,
+                        accountsAnalytics.saleVolumeAvgPerAdmission,
                       ).toLocaleString("en-IN")}
                     </strong>
                   </span>
@@ -1395,29 +1345,6 @@ export default function AccountsReport({
                     </div>
                     <div className="presales_stat_icon_wrapper">
                       <FaRupeeSign size={20} />
-                    </div>
-                  </div>
-
-                  {/* Realization Progress Bar */}
-                  <div className="accounts_metric_progress_wrap">
-                    <div className="accounts_metric_progress_bar">
-                      <div
-                        className="accounts_metric_progress_fill"
-                        style={{
-                          width: `${Math.min(100, accountsAnalytics.collectionRatioNum)}%`,
-                          background:
-                            "linear-gradient(90deg, #10b981 0%, #059669 100%)",
-                        }}
-                      />
-                    </div>
-                    <div className="accounts_metric_progress_lbls">
-                      <span>
-                        Realized: {accountsAnalytics.salesCollectionRatio}
-                      </span>
-                      <span>
-                        {accountsAnalytics.collectionRatioNum.toFixed(1)}% of
-                        Sales
-                      </span>
                     </div>
                   </div>
                 </div>
@@ -1471,26 +1398,6 @@ export default function AccountsReport({
                     </div>
                     <div className="presales_stat_icon_wrapper">
                       <FiClock size={20} />
-                    </div>
-                  </div>
-
-                  {/* Outstanding Progress Bar */}
-                  <div className="accounts_metric_progress_wrap">
-                    <div className="accounts_metric_progress_bar">
-                      <div
-                        className="accounts_metric_progress_fill"
-                        style={{
-                          width: `${Math.min(100, accountsAnalytics.pendingRatioNum)}%`,
-                          background:
-                            "linear-gradient(90deg, #f59e0b 0%, #d97706 100%)",
-                        }}
-                      />
-                    </div>
-                    <div className="accounts_metric_progress_lbls">
-                      <span>Outstanding: {accountsAnalytics.pendingRatio}</span>
-                      <span>
-                        {accountsAnalytics.pendingRatioNum.toFixed(1)}% of Sales
-                      </span>
                     </div>
                   </div>
                 </div>
