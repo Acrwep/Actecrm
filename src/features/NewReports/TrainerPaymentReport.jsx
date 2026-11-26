@@ -59,7 +59,7 @@ import { useSelector } from "react-redux";
 function TrainerPaymentReportSkeleton() {
   return (
     <div className="presales_skeleton_wrapper">
-      {/* 1. Executive Summary Skeleton (6 Cards) */}
+      {/* 1. Executive Summary Skeleton (6 Cards + 2 Funnel Cards) */}
       <div className="presales_section_header" style={{ marginTop: 20 }}>
         <h2 className="presales_section_title">
           <HiOutlineClipboardDocumentCheck
@@ -77,8 +77,8 @@ function TrainerPaymentReportSkeleton() {
       </div>
 
       <Row gutter={[16, 16]}>
-        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-          <Col xs={24} sm={12} md={12} lg={8} xl={6} key={i}>
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Col xs={24} sm={12} md={12} lg={6} xl={6} key={i}>
             <div className="presales_stat_card">
               <div className="presales_card_top">
                 <div
@@ -118,6 +118,47 @@ function TrainerPaymentReportSkeleton() {
         ))}
       </Row>
 
+      {/* Trainers & Customers Separate Funnel Container Skeleton */}
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} sm={24} md={16} lg={12} xl={12}>
+          <div
+            className="presales_funnel_container"
+            style={{ marginBottom: 0 }}
+          >
+            <div className="presales_funnel_steps">
+              {[1, 2].map((i) => (
+                <div
+                  key={`skeleton-funnel-${i}`}
+                  className="presales_funnel_step"
+                >
+                  <div className="presales_funnel_step_header">
+                    <Skeleton.Input
+                      active
+                      size="small"
+                      style={{ width: "60%", height: 13 }}
+                    />
+                    <div
+                      className="presales_funnel_count_row"
+                      style={{ marginTop: 8 }}
+                    >
+                      <Skeleton.Input
+                        active
+                        style={{ width: 45, height: 22 }}
+                      />
+                      <Skeleton.Input
+                        active
+                        size="small"
+                        style={{ width: 75, height: 14 }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Col>
+      </Row>
+
       {/* 2. Funnel Skeleton */}
       <div className="presales_section_header" style={{ marginTop: 28 }}>
         <h2 className="presales_section_title">
@@ -128,13 +169,13 @@ function TrainerPaymentReportSkeleton() {
           className="presales_section_title_badge"
           style={{ background: "#e0f2fe", color: "#0284c7" }}
         >
-          4 Disbursement Milestones
+          5 Key Disbursement Milestones
         </span>
       </div>
 
       <div className="presales_funnel_container">
         <div className="presales_funnel_steps">
-          {[1, 2, 3, 4].map((i) => (
+          {[1, 2, 3, 4, 5].map((i) => (
             <React.Fragment key={i}>
               <div className="presales_funnel_step">
                 <div className="presales_funnel_step_header">
@@ -156,7 +197,7 @@ function TrainerPaymentReportSkeleton() {
                   </div>
                 </div>
               </div>
-              {i < 4 && <FiArrowRight className="presales_funnel_arrow" />}
+              {i < 5 && <FiArrowRight className="presales_funnel_arrow" />}
             </React.Fragment>
           ))}
         </div>
@@ -898,6 +939,37 @@ export default function TrainerPaymentReport({
       balanceAmount,
       balanceCount,
       balanceDailyAvg: Math.round(balanceAmount / daysDiff),
+      balanceShareUnclaimed:
+        balanceCount > 0
+          ? ((linkSentCount / balanceCount) * 100).toFixed(1)
+          : "0.0",
+      balanceShareClaimed:
+        balanceCount > 0
+          ? ((requestedCount / balanceCount) * 100).toFixed(1)
+          : "0.0",
+      balanceShareReadyToPay:
+        balanceCount > 0
+          ? ((awaitingFinanceCount / balanceCount) * 100).toFixed(1)
+          : "0.0",
+      readyToPayCount: awaitingFinanceCount,
+      approvedClaimsCount: awaitingFinanceCount + paidCount,
+      approvedClaimsAmount: readyToPayAmount + totalDisbursed,
+      paidCountRate:
+        totalClaimsCount > 0
+          ? ((paidCount / totalClaimsCount) * 100).toFixed(1)
+          : "0.0",
+      balanceCountRate:
+        totalClaimsCount > 0
+          ? ((balanceCount / totalClaimsCount) * 100).toFixed(1)
+          : "0.0",
+      paidAmountRate:
+        totalPayoutClaimed > 0
+          ? ((totalDisbursed / totalPayoutClaimed) * 100).toFixed(1)
+          : "0.0",
+      balanceAmountRate:
+        totalPayoutClaimed > 0
+          ? ((balanceAmount / totalPayoutClaimed) * 100).toFixed(1)
+          : "0.0",
       // Executive Summary: 2 new card counts & analytical totals
       notPaidTotalTrainerCount,
       notPaidTotalCustomerCount,
@@ -1189,32 +1261,32 @@ export default function TrainerPaymentReport({
       rows.push([
         "Total Disbursed / Paid",
         `₹${analytics.totalDisbursed.toLocaleString("en-IN")}`,
-        `₹${analytics.disbursedDailyAvg.toLocaleString("en-IN")} / day`,
+        `${analytics.paidCountRate}% Paid (${analytics.paidCount} of ${analytics.totalClaimsCount})`,
         `${analytics.payoutRealizationRate}% Realized`,
+      ]);
+      rows.push([
+        "Balance / Pending Payout",
+        `₹${(analytics.balanceAmount || analytics.overdueAmount).toLocaleString("en-IN")}`,
+        `${analytics.balanceCountRate}% Pending (${analytics.balanceCount || analytics.overdueCount} of ${analytics.totalClaimsCount})`,
+        `${analytics.balanceCount || analytics.overdueCount} Claims Pending`,
       ]);
       rows.push([
         "Ready to Pay (Finance Queue)",
         `₹${analytics.readyToPayAmount.toLocaleString("en-IN")}`,
-        `₹${analytics.readyToPayDailyAvg.toLocaleString("en-IN")} / day`,
-        `${statusCounts.awaiting_finance} Claims`,
+        `${analytics.awaitingFinanceCount} out of ${analytics.balanceCount}`,
+        `${analytics.balanceShareReadyToPay}% of Balance`,
       ]);
       rows.push([
-        "Claimed (Awaiting Approval)",
+        "Unapproved Claims",
         `₹${analytics.claimedAmount.toLocaleString("en-IN")}`,
-        `₹${analytics.awaitingApprovalDailyAvg.toLocaleString("en-IN")} / day`,
-        `${statusCounts.requested} Claims`,
+        `${analytics.requestedCount} out of ${analytics.balanceCount}`,
+        `${analytics.balanceShareClaimed}% of Balance`,
       ]);
       rows.push([
         "Unclaimed Links Sent",
         `₹${analytics.linkSentAmount.toLocaleString("en-IN")}`,
-        `₹${analytics.linkSentDailyAvg.toLocaleString("en-IN")} / day`,
-        `${statusCounts.link_sent} Links`,
-      ]);
-      rows.push([
-        "Overdue / SLA Breached",
-        `₹${analytics.overdueAmount.toLocaleString("en-IN")}`,
-        "-",
-        `${analytics.overdueCount} Claims Breached`,
+        `${analytics.linkSentCount} out of ${analytics.balanceCount}`,
+        `${analytics.balanceShareUnclaimed}% of Balance`,
       ]);
       rows.push([
         "Trainers (Total / Paid)",
@@ -1613,9 +1685,9 @@ export default function TrainerPaymentReport({
             </span>
           </div>
 
-          <Row gutter={[16, 22]}>
+          <Row gutter={[16, 16]}>
             {/* Card 1: Total Payout Claimed */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
               <div className="presales_stat_card presales_theme_indigo">
                 <div className="presales_card_top">
                   <div>
@@ -1656,123 +1728,8 @@ export default function TrainerPaymentReport({
               </div>
             </Col>
 
-            {/* Card 2: Unclaimed Links Sent */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
-              <div className="presales_stat_card presales_theme_amber">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Unclaimed Links</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#d97706" }}
-                      title={`₹${analytics.linkSentAmount.toLocaleString("en-IN")}`}
-                    >
-                      ₹{analytics.linkSentAmount.toLocaleString("en-IN")}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FiSend size={19} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiSend size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹{analytics.linkSentDailyAvg.toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${analytics.linkSentCount} unclaimed links`}
-                  >
-                    {analytics.linkSentCount} unclaimed
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 3: Claimed (Awaiting Approval) */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
-              <div className="presales_stat_card presales_theme_violet">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Claimed</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#7c3aed" }}
-                      title={`₹${analytics.claimedAmount.toLocaleString("en-IN")}`}
-                    >
-                      ₹{analytics.claimedAmount.toLocaleString("en-IN")}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <HiOutlineClipboardDocumentCheck size={20} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <HiOutlineSparkles size={13} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {analytics.awaitingApprovalDailyAvg.toLocaleString(
-                        "en-IN",
-                      )}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${analytics.requestedCount} awaiting approval`}
-                  >
-                    {analytics.requestedCount}{" "}
-                    {analytics.requestedCount === 1 ? "claim" : "claims"}{" "}
-                    awaiting
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 4: Ready to Pay (Finance Queue) */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
-              <div className="presales_stat_card presales_theme_sky">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Ready to Pay</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#0284c7" }}
-                      title={`₹${analytics.readyToPayAmount.toLocaleString("en-IN")}`}
-                    >
-                      ₹{analytics.readyToPayAmount.toLocaleString("en-IN")}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FiClock size={20} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiClock size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹{analytics.readyToPayDailyAvg.toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${analytics.awaitingFinanceCount} in finance queue`}
-                  >
-                    {analytics.awaitingFinanceCount}{" "}
-                    {analytics.awaitingFinanceCount === 1 ? "claim" : "claims"}{" "}
-                    is approved
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 5: Total Disbursed */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
+            {/* Card 2: Total Disbursed (Paid) */}
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
               <div className="presales_stat_card presales_theme_emerald">
                 <div className="presales_card_top">
                   <div>
@@ -1792,11 +1749,13 @@ export default function TrainerPaymentReport({
                   </div>
                 </div>
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`${analytics.paidCountRate}% of claims paid (${analytics.paidCount} of ${analytics.totalClaimsCount}) | Realization Rate: ${analytics.payoutRealizationRate}% (₹${analytics.totalDisbursed.toLocaleString("en-IN")})`}
+                  >
                     <FiCheckCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
                     <strong className="presales_avg_val">
-                      ₹{analytics.disbursedDailyAvg.toLocaleString("en-IN")}
+                      {analytics.paidCountRate}% Paid
                     </strong>
                   </span>
                   <span
@@ -1810,8 +1769,8 @@ export default function TrainerPaymentReport({
               </div>
             </Col>
 
-            {/* Card 6: Overdue / SLA Breached */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
+            {/* Card 3: Balance / Pending Payout */}
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
               <div className="presales_stat_card presales_theme_rose">
                 <div className="presales_card_top">
                   <div>
@@ -1834,97 +1793,217 @@ export default function TrainerPaymentReport({
                   </div>
                 </div>
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`${analytics.balanceCountRate}% of claims pending (${analytics.balanceCount || analytics.overdueCount} of ${analytics.totalClaimsCount}) | Balance Amount: ₹${(analytics.balanceAmount || analytics.overdueAmount).toLocaleString("en-IN")}`}
+                  >
                     <FiAlertCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
                     <strong className="presales_avg_val">
-                      ₹{analytics.balanceDailyAvg.toLocaleString("en-IN")}
+                      {analytics.balanceCountRate}% Pending
                     </strong>
                   </span>
                   <span
                     className="presales_stat_subtext"
                     title={`${analytics.balanceCount || analytics.overdueCount} pending claims`}
                   >
-                    {analytics.balanceCount || analytics.overdueCount}{" "}
-                    {(analytics.balanceCount || analytics.overdueCount) === 1
-                      ? "claim"
-                      : "claims"}{" "}
-                    pending
+                    {analytics.balanceCount || analytics.overdueCount} pending
                   </span>
                 </div>
               </div>
             </Col>
 
-            {/* Card 7: Trainers (Total: Paid + Not Paid) */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
+            {/* Card 4: Ready to Pay */}
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
               <div className="presales_stat_card presales_theme_sky">
                 <div className="presales_card_top">
                   <div>
-                    <p className="presales_stat_label">Trainers</p>
+                    <p className="presales_stat_label">Ready to Pay</p>
                     <h3
                       className="presales_stat_value"
                       style={{ color: "#0284c7" }}
-                      title={`${analytics.totalTrainersCount} total trainers (${analytics.trainersPaidCount} paid, ${analytics.notPaidTotalTrainerCount} pending)`}
+                      title={`₹${analytics.readyToPayAmount.toLocaleString("en-IN")}`}
                     >
-                      {analytics.totalTrainersCount.toLocaleString("en-IN")}
+                      ₹{analytics.readyToPayAmount.toLocaleString("en-IN")}
                     </h3>
                   </div>
                   <div className="presales_stat_icon_wrapper">
-                    <HiOutlineAcademicCap size={20} />
+                    <FiClock size={20} />
                   </div>
                 </div>
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <HiOutlineSparkles size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      {analytics.paidTrainersDailyAvg}
-                    </strong>
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`${analytics.awaitingFinanceCount} approved claims ready to pay out of ${analytics.balanceCount} pending balance claims`}
+                  >
+                    <FiClock size={12} />
+                    <span
+                      className="presales_avg_val"
+                      style={{ fontWeight: 500, fontSize: "11px" }}
+                    >
+                      {analytics.awaitingFinanceCount} ready to pay out of{" "}
+                      {analytics.balanceCount}
+                    </span>
                   </span>
                   <span
                     className="presales_stat_subtext"
-                    title={`${analytics.trainersPaidCount} paid of ${analytics.totalTrainersCount} total trainers (${analytics.paidTrainerRate}%)`}
+                    title={`${analytics.balanceShareReadyToPay}% of pending balance`}
                   >
-                    {analytics.trainersPaidCount} paid (
-                    {analytics.paidTrainerRate}%)
+                    {analytics.balanceShareReadyToPay}%
                   </span>
                 </div>
               </div>
             </Col>
 
-            {/* Card 8: Customers (Total: Paid + Not Paid) */}
-            <Col xs={24} sm={12} md={12} lg={8} xl={6}>
+            {/* Card 5: Unapproved Claims */}
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
               <div className="presales_stat_card presales_theme_violet">
                 <div className="presales_card_top">
                   <div>
-                    <p className="presales_stat_label">Customers</p>
+                    <p className="presales_stat_label">Unapproved Claims</p>
                     <h3
                       className="presales_stat_value"
                       style={{ color: "#7c3aed" }}
-                      title={`${analytics.totalCustomersCount} total customers (${analytics.customersPaidCount} paid, ${analytics.notPaidTotalCustomerCount} pending)`}
+                      title={`₹${analytics.claimedAmount.toLocaleString("en-IN")}`}
                     >
-                      {analytics.totalCustomersCount.toLocaleString("en-IN")}
+                      ₹{analytics.claimedAmount.toLocaleString("en-IN")}
                     </h3>
                   </div>
                   <div className="presales_stat_icon_wrapper">
-                    <FiUsers size={20} />
+                    <HiOutlineClipboardDocumentCheck size={20} />
                   </div>
                 </div>
                 <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <HiOutlineSparkles size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      {analytics.paidCustomersDailyAvg}
-                    </strong>
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`${analytics.requestedCount} claims awaiting approval out of ${analytics.balanceCount} pending balance claims`}
+                  >
+                    <HiOutlineClipboardDocumentCheck size={13} />
+                    <span
+                      className="presales_avg_val"
+                      style={{ fontWeight: 500, fontSize: "11px" }}
+                    >
+                      {analytics.requestedCount} claimed out of{" "}
+                      {analytics.balanceCount}
+                    </span>
                   </span>
                   <span
                     className="presales_stat_subtext"
-                    title={`${analytics.customersPaidCount} paid of ${analytics.totalCustomersCount} total customers (${analytics.paidCustomerRate}%)`}
+                    title={`${analytics.balanceShareClaimed}% of pending balance`}
                   >
-                    {analytics.customersPaidCount} paid (
-                    {analytics.paidCustomerRate}%)
+                    {analytics.balanceShareClaimed}%
                   </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 6: Unclaimed Links */}
+            <Col xs={24} sm={12} md={12} lg={6} xl={6}>
+              <div className="presales_stat_card presales_theme_amber">
+                <div className="presales_card_top">
+                  <div>
+                    <p className="presales_stat_label">Unclaimed Links</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#d97706" }}
+                      title={`₹${analytics.linkSentAmount.toLocaleString("en-IN")}`}
+                    >
+                      ₹{analytics.linkSentAmount.toLocaleString("en-IN")}
+                    </h3>
+                  </div>
+                  <div className="presales_stat_icon_wrapper">
+                    <FiSend size={19} />
+                  </div>
+                </div>
+                <div className="presales_card_bottom">
+                  <span
+                    className="presales_badge presales_avg_badge"
+                    title={`${analytics.linkSentCount} unclaimed links out of ${analytics.balanceCount} pending balance claims`}
+                  >
+                    <FiSend size={12} />
+                    <span
+                      className="presales_avg_val"
+                      style={{ fontWeight: 500, fontSize: "11px" }}
+                    >
+                      {analytics.linkSentCount} unclaimed out of{" "}
+                      {analytics.balanceCount}
+                    </span>
+                  </span>
+                  <span
+                    className="presales_stat_subtext"
+                    title={`${analytics.balanceShareUnclaimed}% of pending balance`}
+                  >
+                    {analytics.balanceShareUnclaimed}%
+                  </span>
+                </div>
+              </div>
+            </Col>
+          </Row>
+
+          {/* Trainers & Customers Card (Down below, looks like Lifecycle section cards, taking half of the screen) */}
+          <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+            <Col xs={24} sm={24} md={16} lg={12} xl={12}>
+              <div
+                className="presales_funnel_container"
+                style={{ marginBottom: 0 }}
+              >
+                <div className="presales_funnel_steps">
+                  {/* Step 1: Trainers */}
+                  <div className="presales_funnel_step">
+                    <div className="presales_funnel_step_header">
+                      <p
+                        className="presales_funnel_step_label"
+                        style={{ color: "#0284c7" }}
+                      >
+                        TRAINERS
+                      </p>
+                      <div className="presales_funnel_count_row">
+                        <span
+                          className="presales_funnel_step_count"
+                          title={`${analytics.totalTrainersCount} total trainers (${analytics.trainersPaidCount} paid, ${analytics.notPaidTotalTrainerCount} pending)`}
+                        >
+                          {analytics.totalTrainersCount.toLocaleString("en-IN")}
+                        </span>
+                        <span
+                          className="presales_funnel_step_rate"
+                          style={{ color: "#0284c7" }}
+                          title={`${analytics.trainersPaidCount} paid out of ${analytics.totalTrainersCount} (${analytics.paidTrainerRate}%)`}
+                        >
+                          {analytics.trainersPaidCount} paid (
+                          {analytics.paidTrainerRate}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Step 2: Customers */}
+                  <div className="presales_funnel_step">
+                    <div className="presales_funnel_step_header">
+                      <p
+                        className="presales_funnel_step_label"
+                        style={{ color: "#7c3aed" }}
+                      >
+                        CUSTOMERS
+                      </p>
+                      <div className="presales_funnel_count_row">
+                        <span
+                          className="presales_funnel_step_count"
+                          title={`${analytics.totalCustomersCount} total customers (${analytics.customersPaidCount} paid, ${analytics.notPaidTotalCustomerCount} pending)`}
+                        >
+                          {analytics.totalCustomersCount.toLocaleString(
+                            "en-IN",
+                          )}
+                        </span>
+                        <span
+                          className="presales_funnel_step_rate"
+                          style={{ color: "#7c3aed" }}
+                          title={`${analytics.customersPaidCount} paid out of ${analytics.totalCustomersCount} (${analytics.paidCustomerRate}%)`}
+                        >
+                          {analytics.customersPaidCount} paid (
+                          {analytics.paidCustomerRate}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </Col>
@@ -1942,7 +2021,7 @@ export default function TrainerPaymentReport({
               className="presales_section_title_badge"
               style={{ background: "#e0f2fe", color: "#0284c7" }}
             >
-              4 Key Disbursement Milestones
+              5 Key Disbursement Milestones
             </span>
           </div>
 
@@ -1998,24 +2077,28 @@ export default function TrainerPaymentReport({
 
               <FiArrowRight className="presales_funnel_arrow" />
 
-              {/* Funnel Step 3: Ready to Pay */}
+              {/* Funnel Step 3: Unapproved Claims */}
               <div className="presales_funnel_step">
                 <div className="presales_funnel_step_header">
                   <p
                     className="presales_funnel_step_label"
-                    style={{ color: "#0284c7" }}
+                    style={{ color: "#ea580c" }}
                   >
-                    3. Approved Claims
+                    3. Unapproved Claims
                   </p>
                   <div className="presales_funnel_count_row">
-                    <span className="presales_funnel_step_count">
-                      {analytics.awaitingFinanceCount}
+                    <span
+                      className="presales_funnel_step_count"
+                      title={`${analytics.requestedCount} unapproved claims awaiting approval`}
+                    >
+                      {analytics.requestedCount}
                     </span>
                     <span
                       className="presales_funnel_step_rate"
-                      style={{ color: "#0284c7" }}
+                      style={{ color: "#ea580c" }}
+                      title={`Unapproved Claims: ₹${analytics.claimedAmount.toLocaleString("en-IN")}`}
                     >
-                      ₹{formatIndianNumber(analytics.readyToPayAmount)}
+                      ₹{analytics.claimedAmount.toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
@@ -2023,14 +2106,43 @@ export default function TrainerPaymentReport({
 
               <FiArrowRight className="presales_funnel_arrow" />
 
-              {/* Funnel Step 4: Disbursed / Paid (Hero Card) */}
+              {/* Funnel Step 4: Approved Claims (Ready to Pay + Paid) */}
+              <div className="presales_funnel_step">
+                <div className="presales_funnel_step_header">
+                  <p
+                    className="presales_funnel_step_label"
+                    style={{ color: "#0284c7" }}
+                  >
+                    4. Approved Claims
+                  </p>
+                  <div className="presales_funnel_count_row">
+                    <span
+                      className="presales_funnel_step_count"
+                      title={`${analytics.approvedClaimsCount} approved claims (${analytics.awaitingFinanceCount} ready to pay + ${analytics.paidCount} paid)`}
+                    >
+                      {analytics.approvedClaimsCount}
+                    </span>
+                    <span
+                      className="presales_funnel_step_rate"
+                      style={{ color: "#0284c7" }}
+                      title={`Approved Amount: ₹${formatIndianNumber(analytics.approvedClaimsAmount)} (₹${formatIndianNumber(analytics.readyToPayAmount)} ready to pay + ₹${formatIndianNumber(analytics.totalDisbursed)} paid)`}
+                    >
+                      ₹{formatIndianNumber(analytics.approvedClaimsAmount)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <FiArrowRight className="presales_funnel_arrow" />
+
+              {/* Funnel Step 5: Disbursed / Paid (Hero Card) */}
               <div className="presales_funnel_step completion_step">
                 <div className="presales_funnel_step_header">
                   <p
                     className="presales_funnel_step_label"
                     style={{ color: "#047857" }}
                   >
-                    4. ★ DISBURSED (PAID)
+                    5. ★ DISBURSED (PAID)
                   </p>
                   <div
                     className="presales_funnel_count_row"

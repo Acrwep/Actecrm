@@ -89,7 +89,7 @@ import OverflowTooltip from "../Common/OverflowTooltip";
 import CustomerOverview from "./CustomerOverview";
 import CustomerOverviewSkeleton from "./CustomerOverviewSkeleton";
 import CandidateNumberWithWhatsApp from "../Common/CandidateNumberWithWhatsApp";
-import CustomerStatusRenderer from "./CustomerStatusRenderer";
+import CustomerStatusRenderer, { CopyFormLink } from "./CustomerStatusRenderer";
 
 export default function Customers() {
   const scrollRef = useRef();
@@ -1812,9 +1812,13 @@ export default function Customers() {
                   text={text}
                   record={record}
                   classPercent={classPercent}
+                  showCopy={false}
                 />
               </span>
             </Tooltip>
+            {(record?.status === "Form Pending" || text === "Form Pending") && (
+              <CopyFormLink record={record} />
+            )}
             {record.status === "Completed" ? (
               <Tooltip placement="top" title="View Certificate">
                 <GrCertificate

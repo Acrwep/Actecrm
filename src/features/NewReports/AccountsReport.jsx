@@ -52,128 +52,635 @@ import moment from "moment";
 import { useSelector } from "react-redux";
 import CommonSelectField from "../Common/CommonSelectField";
 
+const USER_PROGRESS_BAR_COLOR = "rgb(2, 132, 199)";
+
+const DEFAULT_ACCOUNTS_REGIONS = [
+  {
+    region: "Bangalore",
+    region_id: 2,
+    total: "0.00",
+    total_customer_count: 0,
+    branches: [
+      {
+        branch_id: 2,
+        branch_name: "BTM Layout",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "BNG9001",
+            view_user_id: "BNG9001",
+            user_name: "Divesh",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9003",
+            view_user_id: "BNG9003",
+            user_name: "Ashwini",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9004",
+            view_user_id: "BNG9004",
+            user_name: "BTM Bm Open",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9006",
+            view_user_id: "BNG9006",
+            user_name: "Sudharshan",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9013",
+            view_user_id: "BNG9013",
+            user_name: "Ajay",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9018",
+            view_user_id: "BNG9018",
+            user_name: "Faizun Banu",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 3,
+        branch_name: "Electronic city",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "BNG9007",
+            view_user_id: "BNG9007",
+            user_name: "Rukshitha",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9015",
+            view_user_id: "BNG9015",
+            user_name: "Srinivas",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9017",
+            view_user_id: "BNG9017",
+            user_name: "Satheesh Pandian",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9023",
+            view_user_id: "BNG9023",
+            user_name: "Revathi",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9025",
+            view_user_id: "BNG9025",
+            user_name: "SHANTHNU",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 4,
+        branch_name: "Marathahalli",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "BNG9005",
+            view_user_id: "BNG9005",
+            user_name: "Rasheetha",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9009",
+            view_user_id: "BNG9009",
+            user_name: "Meherriya Dholi",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9010",
+            view_user_id: "BNG9010",
+            user_name: "Kavin",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9011",
+            view_user_id: "BNG9011",
+            user_name: "Sampath",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 14,
+        branch_name: "Rajaji Nagar",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "BNG9008",
+            view_user_id: "BNG9008",
+            user_name: "Suma Sunderraj",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9012",
+            view_user_id: "BNG9012",
+            user_name: "Mala Varadhan",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9016",
+            view_user_id: "BNG9016",
+            user_name: "Maria",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9019",
+            view_user_id: "BNG9019",
+            user_name: "RAJ - Open",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9022",
+            view_user_id: "BNG9022",
+            user_name: "RJN - HR ",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 16,
+        branch_name: "Kalyan Nagar",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "BNG9026",
+            view_user_id: "BNG9026",
+            user_name: "Praveena",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9027",
+            view_user_id: "BNG9027",
+            user_name: "Mohammed Simaal",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9028",
+            view_user_id: "BNG9028",
+            user_name: "PAUL FINNY",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9029",
+            view_user_id: "BNG9029",
+            user_name: "Sreenidhi",
+            amount: "0.00",
+          },
+          {
+            user_id: "BNG9030",
+            view_user_id: "BNG9030",
+            user_name: "Harshitha ",
+            amount: "0.00",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    region: "Chennai",
+    region_id: 1,
+    total: "0.00",
+    total_customer_count: 0,
+    branches: [
+      {
+        branch_id: 1,
+        branch_name: "Anna Nagar",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "CHN7006",
+            view_user_id: "CHN7006",
+            user_name: "RSM - 2",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7007",
+            view_user_id: "CHN7007",
+            user_name: "Asra Banu",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7012",
+            view_user_id: "CHN7012",
+            user_name: "Yogalakshmi",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7013",
+            view_user_id: "CHN7013",
+            user_name: "MRUDULLA",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7017",
+            view_user_id: "CHN7017",
+            user_name: "Abinash",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7018",
+            view_user_id: "CHN7018",
+            user_name: "Vinoth",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 5,
+        branch_name: "OMR",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "CHN7009",
+            view_user_id: "CHN7009",
+            user_name: "Manikandan T",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7010",
+            view_user_id: "CHN7010",
+            user_name: "Nandha Kumar",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7014",
+            view_user_id: "CHN7014",
+            user_name: "Manikandan T",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7015",
+            view_user_id: "CHN7015",
+            user_name: "Vishnuvardhan",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7016",
+            view_user_id: "CHN7016",
+            user_name: "Sai Lingam",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7021",
+            view_user_id: "CHN7021",
+            user_name: "Rithika",
+            amount: "0.00",
+          },
+        ],
+      },
+      {
+        branch_id: 8,
+        branch_name: "Velachery",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "CHN7002",
+            view_user_id: "CHN7002",
+            user_name: "Richard",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7003",
+            view_user_id: "CHN7003",
+            user_name: "Priya",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7004",
+            view_user_id: "CHN7004",
+            user_name: "Vignesh",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7005",
+            view_user_id: "CHN7005",
+            user_name: "Prashanth",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7008",
+            view_user_id: "CHN7008",
+            user_name: "Vlcy RA Open",
+            amount: "0.00",
+          },
+          {
+            user_id: "CHN7019",
+            view_user_id: "CHN7019",
+            user_name: "Logesh",
+            amount: "0.00",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    region: "Hub",
+    region_id: 3,
+    total: "0.00",
+    total_customer_count: 0,
+    branches: [
+      {
+        branch_id: 10,
+        branch_name: "Virtual",
+        total: "0.00",
+        customer_count: 0,
+        users: [
+          {
+            user_id: "HUB8001",
+            view_user_id: "HUB8001",
+            user_name: "ASIRDASS ISAAC",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8003",
+            view_user_id: "HUB8003",
+            user_name: "Kalki",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8004",
+            view_user_id: "HUB8004",
+            user_name: "Kaviya",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8005",
+            view_user_id: "HUB8005",
+            user_name: "Dharshini",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8006",
+            view_user_id: "HUB8006",
+            user_name: "Pooja",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8007",
+            view_user_id: "HUB8007",
+            user_name: "Kaviya K",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8008",
+            view_user_id: "HUB8008",
+            user_name: "Vinthiya",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8009",
+            view_user_id: "HUB8009",
+            user_name: "Mahavishnu",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8010",
+            view_user_id: "HUB8010",
+            user_name: "Sathish",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8011",
+            view_user_id: "HUB8011",
+            user_name: "Sanjitha",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8012",
+            view_user_id: "HUB8012",
+            user_name: "Shanthini",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8013",
+            view_user_id: "HUB8013",
+            user_name: "Suruthi",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8014",
+            view_user_id: "HUB8014",
+            user_name: "Dharshini",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8015",
+            view_user_id: "HUB8015",
+            user_name: "Vignesh",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8016",
+            view_user_id: "HUB8016",
+            user_name: "HUB SE Open",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8017",
+            view_user_id: "HUB8017",
+            user_name: "Yamuna ",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8018",
+            view_user_id: "HUB8018",
+            user_name: "Logeshwari",
+            amount: "0.00",
+          },
+          {
+            user_id: "HUB8019",
+            view_user_id: "HUB8019",
+            user_name: "HUB - SE",
+            amount: "0.00",
+          },
+        ],
+      },
+    ],
+  },
+];
+
+/**
+ * Skeleton Loader for an individual Accounts Regional Distribution Funnel Section
+ */
+function AccountsRegionalSectionSkeleton({
+  title,
+  icon,
+  badgeBg = "#f5f3ff",
+  badgeColor = "#7c3aed",
+  marginTop = 28,
+}) {
+  return (
+    <>
+      <div className="presales_section_header" style={{ marginTop }}>
+        <h2 className="presales_section_title">
+          {icon} {title}
+        </h2>
+        <span
+          className="presales_section_title_badge"
+          style={{ background: badgeBg, color: badgeColor }}
+        >
+          Overall & Regional Divisions
+        </span>
+      </div>
+
+      <div className="presales_funnel_container">
+        <Row gutter={[16, 16]}>
+          {[1, 2, 3, 4].map((i) => (
+            <Col xs={24} sm={12} lg={6} key={i}>
+              <div
+                className="presales_funnel_step"
+                style={{
+                  height: 310,
+                  padding: "14px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <div
+                  className="presales_funnel_step_header"
+                  style={{ flexShrink: 0 }}
+                >
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: "70%", height: 13 }}
+                  />
+                  <div
+                    className="presales_funnel_count_row"
+                    style={{ marginTop: 6 }}
+                  >
+                    <Skeleton.Input active style={{ width: 60, height: 22 }} />
+                    <Skeleton.Input
+                      active
+                      size="small"
+                      style={{ width: i === 1 ? 36 : 75, height: 12 }}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  className="presales_funnel_subitems"
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    overflow: "hidden",
+                    marginTop: 8,
+                    borderTop: "1px solid #eef2f6",
+                  }}
+                >
+                  {[1, 2, 3, 4, 5].map((u) => (
+                    <div
+                      className="presales_funnel_subitem"
+                      key={u}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                        padding: "5px 8px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          width: "100%",
+                        }}
+                      >
+                        <span className="presales_funnel_subitem_name">
+                          <Skeleton.Input
+                            active
+                            size="small"
+                            style={{ width: 14, height: 12, marginRight: 2 }}
+                          />
+                          <Skeleton.Input
+                            active
+                            size="small"
+                            style={{ width: 100, height: 12 }}
+                          />
+                        </span>
+                        <Skeleton.Input
+                          active
+                          size="small"
+                          style={{ width: 28, height: 12 }}
+                        />
+                      </div>
+                      <Skeleton.Input
+                        active
+                        size="small"
+                        style={{ width: "100%", height: 3, borderRadius: 999 }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Col>
+          ))}
+        </Row>
+      </div>
+    </>
+  );
+}
+
 /**
  * Dedicated Skeleton Loader for Accounts Report
  */
 function AccountsReportSkeleton() {
+  const SKELETON_SECTIONS = [
+    {
+      title: "Sale Volume Summary & Regional Distribution",
+      icon: <FiTrendingUp style={{ color: "#4f46e5" }} size={19} />,
+      badgeBg: "#f5f3ff",
+      badgeColor: "#4f46e5",
+    },
+    {
+      title: "Collection Summary & Regional Distribution",
+      icon: <FaRupeeSign style={{ color: "#059669" }} size={18} />,
+      badgeBg: "#ecfdf5",
+      badgeColor: "#059669",
+    },
+    {
+      title: "Pending Payment Summary & Regional Distribution",
+      icon: <FiClock style={{ color: "#dc2626" }} size={19} />,
+      badgeBg: "#fef2f2",
+      badgeColor: "#dc2626",
+    },
+  ];
+
   return (
     <div className="presales_skeleton_wrapper">
-      {/* Section 1 Skeleton: Total Sales & Realization (3 Cards) */}
-      <div className="presales_section_header" style={{ marginTop: 20 }}>
-        <h2 className="presales_section_title">
-          <HiOutlineClipboardDocumentCheck
-            style={{ color: "#7c3aed" }}
-            size={19}
-          />{" "}
-          Total Sales & Realization
-        </h2>
-        <span
-          className="presales_section_title_badge"
-          style={{ background: "#f5f3ff", color: "#7c3aed" }}
-        >
-          Sales Volume, Collection & Pending Receivables
-        </span>
-      </div>
+      {SKELETON_SECTIONS.map((sec, idx) => (
+        <AccountsRegionalSectionSkeleton
+          key={idx}
+          title={sec.title}
+          icon={sec.icon}
+          badgeBg={sec.badgeBg}
+          badgeColor={sec.badgeColor}
+          marginTop={idx === 0 ? 20 : 28}
+        />
+      ))}
 
-      <Row gutter={[16, 16]}>
-        {[1, 2, 3].map((i) => (
-          <Col xs={24} sm={12} md={8} lg={8} xl={8} key={i}>
-            <div className="presales_stat_card">
-              <div className="presales_card_top">
-                <div
-                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
-                >
-                  <Skeleton.Input
-                    active
-                    size="small"
-                    style={{ width: 90, height: 14 }}
-                  />
-                  <Skeleton.Input
-                    active
-                    style={{ width: 110, height: 28, marginTop: 4 }}
-                  />
-                </div>
-                <Skeleton.Avatar
-                  active
-                  size={38}
-                  shape="square"
-                  style={{ borderRadius: 10 }}
-                />
-              </div>
-              <div className="presales_card_bottom">
-                <Skeleton.Input
-                  active
-                  size="small"
-                  style={{ width: 85, height: 16 }}
-                />
-                <Skeleton.Input
-                  active
-                  size="small"
-                  style={{ width: 55, height: 12 }}
-                />
-              </div>
-            </div>
-          </Col>
-        ))}
-      </Row>
-
-      {/* Section 2 Skeleton: Collections & Target Tracking (3 Cards) */}
-      <div className="presales_section_header" style={{ marginTop: 28 }}>
-        <h2 className="presales_section_title">
-          <TbTargetArrow style={{ color: "#059669" }} size={19} /> Collections &
-          Target Tracking
-        </h2>
-        <span
-          className="presales_section_title_badge"
-          style={{ background: "#ecfdf5", color: "#059669" }}
-        >
-          Payment Breakdown & ₹3L/Day Target Tracking
-        </span>
-      </div>
-
-      <Row gutter={[16, 16]}>
-        {[1, 2, 3].map((i) => (
-          <Col xs={24} sm={12} md={8} lg={8} xl={8} key={i}>
-            <div className="presales_stat_card">
-              <div className="presales_card_top">
-                <div
-                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
-                >
-                  <Skeleton.Input
-                    active
-                    size="small"
-                    style={{ width: 95, height: 14 }}
-                  />
-                  <Skeleton.Input
-                    active
-                    style={{ width: 110, height: 28, marginTop: 4 }}
-                  />
-                </div>
-                <Skeleton.Avatar
-                  active
-                  size={38}
-                  shape="square"
-                  style={{ borderRadius: 10 }}
-                />
-              </div>
-              <div className="presales_card_bottom">
-                <Skeleton.Input
-                  active
-                  size="small"
-                  style={{ width: 85, height: 16 }}
-                />
-                <Skeleton.Input
-                  active
-                  size="small"
-                  style={{ width: 55, height: 12 }}
-                />
-              </div>
-            </div>
-          </Col>
-        ))}
-      </Row>
-
-      {/* Section 3 Skeleton: Payment Verification & Audit Status (3 Cards) */}
+      {/* Section 7 Skeleton: Payment Verification & Audit Status (3 Cards) */}
       <div className="presales_section_header" style={{ marginTop: 28 }}>
         <h2 className="presales_section_title">
           <HiOutlineShieldCheck style={{ color: "#7c3aed" }} size={19} />{" "}
@@ -229,6 +736,275 @@ function AccountsReportSkeleton() {
         ))}
       </Row>
     </div>
+  );
+}
+
+/**
+ * Reusable Funnel Section Component for Accounts Regional Distribution
+ * Matches the AdmissionReport "Admission Summary & Regional Distribution" layout.
+ */
+function AccountsRegionalSection({
+  title,
+  icon,
+  badgeText,
+  badgeStyle,
+  cards,
+  isExporting,
+  themeColor = "#0284c7",
+  marginTop = 28,
+}) {
+  return (
+    <>
+      <div className="presales_section_header" style={{ marginTop }}>
+        <h2 className="presales_section_title">
+          {icon} {title}
+        </h2>
+        <span className="presales_section_title_badge" style={badgeStyle}>
+          {badgeText}
+        </span>
+      </div>
+
+      <div className="presales_funnel_container">
+        <Row
+          gutter={[16, 16]}
+          style={isExporting ? { alignItems: "flex-start" } : undefined}
+        >
+          {cards.map((card) => {
+            const maxCount = card.users?.[0]?.count || 1;
+            const cardColor = card.color || themeColor;
+            const barFillColor =
+              themeColor || cardColor || USER_PROGRESS_BAR_COLOR;
+            const hasSaleVolumeMeta = card.customerCount !== undefined;
+
+            return (
+              <Col xs={24} sm={12} lg={6} key={card.id}>
+                <div
+                  className="presales_funnel_step"
+                  style={{
+                    height: isExporting
+                      ? "auto"
+                      : hasSaleVolumeMeta
+                        ? 335
+                        : 310,
+                    minHeight: hasSaleVolumeMeta ? 335 : 310,
+                    padding: "14px 12px",
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  <div
+                    className="presales_funnel_step_header"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <p
+                      className="presales_funnel_step_label"
+                      title={card.title}
+                    >
+                      {card.title}
+                    </p>
+                    <div className="presales_funnel_count_row">
+                      <span className="presales_funnel_step_count">
+                        {card.totalFormatted !== undefined
+                          ? card.totalFormatted
+                          : card.totalAmount > 0
+                            ? `₹${Number(card.totalAmount).toLocaleString("en-IN")}`
+                            : "0"}
+                      </span>
+                      {card.id.startsWith("overall") ? (
+                        <span
+                          style={{
+                            fontSize: "10px",
+                            fontWeight: 600,
+                            color: "#64748b",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.3px",
+                          }}
+                        >
+                          TOTAL
+                        </span>
+                      ) : (
+                        <span
+                          className="presales_funnel_step_rate"
+                          style={{
+                            color: themeColor || cardColor,
+                            fontWeight: 700,
+                            fontSize: "10.5px",
+                          }}
+                        >
+                          {card.rateLabel}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Sale Volume Average & Customer Count Row */}
+                    {hasSaleVolumeMeta && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginTop: 6,
+                          paddingTop: 5,
+                          borderTop: "1px dashed #e2e8f0",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            background: "#f5f3ff",
+                            color: "#4f46e5",
+                            fontWeight: 600,
+                            fontSize: "10.5px",
+                            padding: "2px 7px",
+                            borderRadius: "12px",
+                            border: "1px solid #ede9fe",
+                          }}
+                          title={`Average per customer: ₹${Number(card.avgAmount || 0).toLocaleString("en-IN")}`}
+                        >
+                          <HiOutlineSparkles
+                            size={11}
+                            style={{ color: "#7c3aed" }}
+                          />
+                          <span>
+                            Avg: ₹
+                            {Number(card.avgAmount || 0).toLocaleString(
+                              "en-IN",
+                            )}
+                          </span>
+                        </span>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            color: "#64748b",
+                          }}
+                          title={`Total Customer Count: ${card.customerCount}`}
+                        >
+                          {Number(card.customerCount || 0).toLocaleString(
+                            "en-IN",
+                          )}{" "}
+                          customers
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="presales_funnel_subitems admission_subitems_scroll"
+                    style={{
+                      flex: isExporting ? "none" : 1,
+                      minHeight: 0,
+                      overflowY: isExporting ? "visible" : "auto",
+                      maxHeight: isExporting ? "none" : undefined,
+                      height: isExporting ? "auto" : undefined,
+                      paddingRight: 4,
+                      marginTop: 8,
+                      borderTop: "1px solid #eef2f6",
+                    }}
+                  >
+                    {!card.users || card.users.length === 0 ? (
+                      <div
+                        style={{
+                          textAlign: "center",
+                          padding: "24px 8px",
+                          fontSize: "11px",
+                          color: "#94a3b8",
+                        }}
+                      >
+                        No user records
+                      </div>
+                    ) : (
+                      card.users.map((user, idx) => {
+                        const percentOfMax = Math.min(
+                          100,
+                          maxCount > 0
+                            ? Math.round((user.count / maxCount) * 100)
+                            : 0,
+                        );
+
+                        return (
+                          <div
+                            key={user.id || idx}
+                            className="presales_funnel_subitem"
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 4,
+                              padding: "5px 8px",
+                            }}
+                            title={`${user.name}: ${
+                              user.count > 0
+                                ? `₹${Number(user.count).toLocaleString("en-IN")}`
+                                : "0"
+                            }`}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                width: "100%",
+                              }}
+                            >
+                              <span className="presales_funnel_subitem_name">
+                                <span
+                                  className="presales_subitem_sno"
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    color: "#64748b",
+                                    minWidth: 10,
+                                    flexShrink: 0,
+                                    lineHeight: "14px",
+                                  }}
+                                >
+                                  {idx + 1}.
+                                </span>
+                                <span className="presales_subitem_text">
+                                  {user.name}
+                                </span>
+                              </span>
+                              <span className="presales_funnel_subitem_count">
+                                {user.count > 0
+                                  ? `₹${Number(user.count).toLocaleString("en-IN")}`
+                                  : "0"}
+                              </span>
+                            </div>
+
+                            {/* Progress Bar Track & Fill */}
+                            <div
+                              style={{
+                                height: 3,
+                                background: "#f1f5f9",
+                                borderRadius: 999,
+                                overflow: "hidden",
+                                width: "100%",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  height: "100%",
+                                  width: `${percentOfMax}%`,
+                                  background: barFillColor,
+                                  borderRadius: 999,
+                                  transition: "width 0.3s ease",
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </Col>
+            );
+          })}
+        </Row>
+      </div>
+    </>
   );
 }
 
@@ -303,6 +1079,14 @@ export default function AccountsReport({
     verified: 0,
     rejected: 0,
     admission_total: 0,
+    sale_volume_new: null,
+    total_collection_new: null,
+    pending_payment_new: null,
+    new_payment_new: null,
+    re_payment_new: null,
+    collection_new: null,
+    region_branches_usersCounts: [],
+    accounts_region_reports: [],
   });
 
   // Synchronize ref with selectedUserId
@@ -476,18 +1260,64 @@ export default function AccountsReport({
 
       if (apiData) {
         setReportData({
-          sale_volume: Number(apiData.sale_volume) || 0,
+          sale_volume:
+            Number(
+              apiData.sale_volume_new?.total !== undefined
+                ? apiData.sale_volume_new.total
+                : apiData.sale_volume,
+            ) || 0,
           gst_amount: Number(apiData.gst_amount) || 0,
           course_fees: Number(apiData.course_fees) || 0,
-          collection: Number(apiData.collection) || 0,
-          total_collection: Number(apiData.total_collection) || 0,
-          new_payment_collection: Number(apiData.new_payment) || 0,
-          re_payment_collection: Number(apiData.re_payment) || 0,
-          pending_payment: Number(apiData.pending_payment) || 0,
+          collection:
+            Number(
+              apiData.collection_new?.total !== undefined
+                ? apiData.collection_new.total
+                : apiData.collection,
+            ) || 0,
+          total_collection:
+            Number(
+              apiData.total_collection_new?.total !== undefined
+                ? apiData.total_collection_new.total
+                : apiData.total_collection,
+            ) || 0,
+          new_payment_collection:
+            Number(
+              apiData.new_payment_new?.total !== undefined
+                ? apiData.new_payment_new.total
+                : apiData.new_payment || apiData.new_payment_collection,
+            ) || 0,
+          re_payment_collection:
+            Number(
+              apiData.re_payment_new?.total !== undefined
+                ? apiData.re_payment_new.total
+                : apiData.re_payment || apiData.re_payment_collection,
+            ) || 0,
+          pending_payment:
+            Number(
+              apiData.pending_payment_new?.total !== undefined
+                ? apiData.pending_payment_new.total
+                : apiData.pending_payment,
+            ) || 0,
           need_to_verify: Number(apiData.need_to_verify) || 0,
           verified: Number(apiData.verified) || 0,
           rejected: Number(apiData.rejected) || 0,
           admission_total: Number(apiData.admission_total) || 0,
+          sale_volume_new: apiData.sale_volume_new || null,
+          total_collection_new: apiData.total_collection_new || null,
+          pending_payment_new: apiData.pending_payment_new || null,
+          new_payment_new: apiData.new_payment_new || null,
+          re_payment_new: apiData.re_payment_new || null,
+          collection_new: apiData.collection_new || null,
+          region_branches_usersCounts: Array.isArray(
+            apiData.region_branches_usersCounts,
+          )
+            ? apiData.region_branches_usersCounts
+            : [],
+          accounts_region_reports: Array.isArray(
+            apiData.accounts_region_reports,
+          )
+            ? apiData.accounts_region_reports
+            : [],
         });
       }
     } catch (error) {
@@ -585,14 +1415,44 @@ export default function AccountsReport({
   const DAILY_COLLECTION_TARGET = 300000; // ₹3,00,000 (3L) per day
 
   const accountsAnalytics = useMemo(() => {
-    const saleVolume = Number(reportData.sale_volume) || 0;
+    const saleVolume =
+      Number(
+        reportData.sale_volume_new?.total !== undefined
+          ? reportData.sale_volume_new.total
+          : reportData.sale_volume,
+      ) || 0;
     const gstAmount = Number(reportData.gst_amount) || 0;
     const courseFees = Number(reportData.course_fees) || 0;
-    const collection = Number(reportData.collection) || 0;
-    const totalCollection = Number(reportData.total_collection) || 0;
-    const newPaymentCollection = Number(reportData.new_payment_collection) || 0;
-    const rePaymentCollection = Number(reportData.re_payment_collection) || 0;
-    const pendingPayment = Number(reportData.pending_payment) || 0;
+    const collection =
+      Number(
+        reportData.collection_new?.total !== undefined
+          ? reportData.collection_new.total
+          : reportData.collection,
+      ) || 0;
+    const totalCollection =
+      Number(
+        reportData.total_collection_new?.total !== undefined
+          ? reportData.total_collection_new.total
+          : reportData.total_collection,
+      ) || 0;
+    const newPaymentCollection =
+      Number(
+        reportData.new_payment_new?.total !== undefined
+          ? reportData.new_payment_new.total
+          : reportData.new_payment_collection,
+      ) || 0;
+    const rePaymentCollection =
+      Number(
+        reportData.re_payment_new?.total !== undefined
+          ? reportData.re_payment_new.total
+          : reportData.re_payment_collection,
+      ) || 0;
+    const pendingPayment =
+      Number(
+        reportData.pending_payment_new?.total !== undefined
+          ? reportData.pending_payment_new.total
+          : reportData.pending_payment,
+      ) || 0;
     const needToVerify = Number(reportData.need_to_verify) || 0;
     const verified = Number(reportData.verified) || 0;
     const rejected = Number(reportData.rejected) || 0;
@@ -728,6 +1588,565 @@ export default function AccountsReport({
   }, [reportData, selectedDates]);
 
   // ---------------------------------------------------------------------------
+  // Dynamic Regional / Branch Cards Builder for the 6 Accounts Metrics
+  // Integrates the updated API response with _new objects containing user_customer_counts
+  // ---------------------------------------------------------------------------
+  const buildRegionalCardsData = (
+    metricKey,
+    overallTotalValue,
+    themeColor = "#0284c7",
+    newKey = null,
+  ) => {
+    // 1. Resolve which _new object in reportData contains the user_customer_counts
+    const resolvedNewKey =
+      newKey ||
+      `${metricKey}_new` ||
+      (metricKey === "new_payment_collection" ? "new_payment_new" : "") ||
+      (metricKey === "re_payment_collection" ? "re_payment_new" : "");
+
+    const newMetricData =
+      reportData?.[resolvedNewKey] ||
+      reportData?.[`${metricKey}_new`] ||
+      (metricKey === "new_payment_collection"
+        ? reportData?.new_payment_new
+        : null) ||
+      (metricKey === "re_payment_collection"
+        ? reportData?.re_payment_new
+        : null);
+
+    // Check if API has returned regional data for this metric
+    const rawRegions =
+      newMetricData?.user_customer_counts ||
+      reportData?.[`${metricKey}_regions`] ||
+      reportData?.region_branches_usersCounts ||
+      reportData?.accounts_region_reports;
+
+    let apiRegions =
+      Array.isArray(rawRegions) && rawRegions.length > 0
+        ? rawRegions
+        : DEFAULT_ACCOUNTS_REGIONS;
+
+    // If accountsUsers are present from getUsersByTheirRole and apiRegions is default, enrich them:
+    if (
+      (!rawRegions || rawRegions.length === 0) &&
+      Array.isArray(accountsUsers) &&
+      accountsUsers.length > 0
+    ) {
+      const hubList = [];
+      const chnList = [];
+      const bngList = [];
+
+      accountsUsers.forEach((u) => {
+        const code = String(u.view_user_id || u.user_id || "").toUpperCase();
+        const userObj = {
+          user_id: u.user_id || u.view_user_id,
+          view_user_id: u.view_user_id,
+          user_name: u.user_name || u.name,
+          amount: u.amount !== undefined ? u.amount : u[metricKey] || 0,
+          count:
+            Number(u.amount !== undefined ? u.amount : u[metricKey] || 0) || 0,
+        };
+        if (
+          u.region_id === 3 ||
+          u.region_id === "3" ||
+          code.startsWith("HUB")
+        ) {
+          hubList.push(userObj);
+        } else if (
+          u.region_id === 1 ||
+          u.region_id === "1" ||
+          code.startsWith("CHN")
+        ) {
+          chnList.push(userObj);
+        } else if (
+          u.region_id === 2 ||
+          u.region_id === "2" ||
+          code.startsWith("BNG")
+        ) {
+          bngList.push(userObj);
+        }
+      });
+
+      apiRegions = DEFAULT_ACCOUNTS_REGIONS.map((reg) => {
+        let usersForReg = [];
+        if (reg.region_id === 3 && hubList.length > 0) usersForReg = hubList;
+        else if (reg.region_id === 1 && chnList.length > 0)
+          usersForReg = chnList;
+        else if (reg.region_id === 2 && bngList.length > 0)
+          usersForReg = bngList;
+
+        if (usersForReg.length > 0) {
+          return {
+            ...reg,
+            branches: reg.branches.map((b, bIdx) => ({
+              ...b,
+              users: bIdx === 0 ? usersForReg : [],
+            })),
+          };
+        }
+        return reg;
+      });
+    }
+
+    const REGION_PALETTE = [
+      "#0284c7", // Sky Blue
+      "#4f46e5", // Indigo
+      "#ea580c", // Orange
+      "#10b981", // Emerald
+      "#ec4899", // Pink
+      "#8b5cf6", // Purple
+      "#06b6d4", // Cyan
+      "#f59e0b", // Amber
+    ];
+
+    const isSingleRegionChosen = Boolean(
+      selectedRegionId ||
+      (apiRegions.length === 1 && selectedRegionId !== null),
+    );
+
+    if (!isSingleRegionChosen) {
+      // -----------------------------------------------------------------------
+      // Case 1: All Regions View (OVERALL + HUB, CHENNAI, BANGALORE)
+      // -----------------------------------------------------------------------
+      const allUsersMap = {};
+      let calculatedTotal = 0;
+
+      apiRegions.forEach((reg) => {
+        let calculatedRegTotal = 0;
+        (reg.branches || []).forEach((br) => {
+          (br.users || []).forEach((u) => {
+            const key = u.user_id || u.view_user_id || u.user_name;
+            const amount =
+              Number(
+                u.amount !== undefined
+                  ? u.amount
+                  : u[metricKey] || u.count || u.customer_count,
+              ) || 0;
+            calculatedRegTotal += amount;
+            const displayName = u.view_user_id
+              ? `${u.view_user_id} - ${u.user_name}`
+              : u.user_name;
+
+            if (!allUsersMap[key]) {
+              allUsersMap[key] = {
+                id: key,
+                name: displayName,
+                count: amount,
+              };
+            } else {
+              allUsersMap[key].count += amount;
+            }
+          });
+        });
+
+        const regAmt =
+          Number(
+            reg.total !== undefined
+              ? reg.total
+              : reg[metricKey] || reg.total_count || reg.total_amount,
+          ) ||
+          calculatedRegTotal ||
+          0;
+        calculatedTotal += regAmt;
+      });
+
+      const overallTotal =
+        Number(
+          newMetricData?.total !== undefined
+            ? newMetricData.total
+            : overallTotalValue,
+        ) ||
+        calculatedTotal ||
+        0;
+      const overallUsers = Object.values(allUsersMap).sort(
+        (a, b) => b.count - a.count,
+      );
+
+      const isSaleVolume = metricKey === "sale_volume";
+      let overallCustomerCount = 0;
+      if (isSaleVolume) {
+        overallCustomerCount =
+          Number(reportData.admission_total) ||
+          apiRegions.reduce((sum, reg) => {
+            const c =
+              Number(
+                reg.total_customer_count !== undefined
+                  ? reg.total_customer_count
+                  : reg.customer_count,
+              ) ||
+              (reg.branches || []).reduce(
+                (bSum, br) => bSum + (Number(br.customer_count) || 0),
+                0,
+              );
+            return sum + c;
+          }, 0);
+      }
+      const overallAvg =
+        overallCustomerCount > 0
+          ? Math.round(overallTotal / overallCustomerCount)
+          : 0;
+
+      const cards = [
+        {
+          id: "overall",
+          title: "1. OVERALL",
+          totalAmount: overallTotal,
+          totalFormatted:
+            overallTotal > 0
+              ? `₹${Number(overallTotal).toLocaleString("en-IN")}`
+              : "0",
+          rateLabel: "TOTAL",
+          color: themeColor,
+          customerCount: isSaleVolume ? overallCustomerCount : undefined,
+          avgAmount: isSaleVolume ? overallAvg : undefined,
+          users: overallUsers,
+        },
+      ];
+
+      // Desired regional order: HUB, Chennai, Bangalore
+      const PREFERRED_REGION_ORDER = ["hub", "chennai", "bangalore"];
+      const sortedRegions = [...apiRegions].sort((a, b) => {
+        const nameA = String(a.region || a.region_name || "")
+          .toLowerCase()
+          .trim();
+        const nameB = String(b.region || b.region_name || "")
+          .toLowerCase()
+          .trim();
+        const idxA = PREFERRED_REGION_ORDER.indexOf(nameA);
+        const idxB = PREFERRED_REGION_ORDER.indexOf(nameB);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return nameA.localeCompare(nameB);
+      });
+
+      sortedRegions.forEach((reg, idx) => {
+        const regUsersMap = {};
+        let calculatedRegTotal = 0;
+
+        (reg.branches || []).forEach((br) => {
+          (br.users || []).forEach((u) => {
+            const key = u.user_id || u.view_user_id || u.user_name;
+            const amount =
+              Number(
+                u.amount !== undefined
+                  ? u.amount
+                  : u[metricKey] || u.count || u.customer_count,
+              ) || 0;
+            calculatedRegTotal += amount;
+            const displayName = u.view_user_id
+              ? `${u.view_user_id} - ${u.user_name}`
+              : u.user_name;
+
+            if (!regUsersMap[key]) {
+              regUsersMap[key] = {
+                id: key,
+                name: displayName,
+                count: amount,
+              };
+            } else {
+              regUsersMap[key].count += amount;
+            }
+          });
+        });
+
+        const regUsers = Object.values(regUsersMap).sort(
+          (a, b) => b.count - a.count,
+        );
+        const regCount =
+          Number(
+            reg.total !== undefined
+              ? reg.total
+              : reg[metricKey] || reg.total_count || reg.total_amount,
+          ) ||
+          calculatedRegTotal ||
+          0;
+        const pct =
+          overallTotal > 0
+            ? ((regCount / overallTotal) * 100).toFixed(1)
+            : "0.0";
+
+        let regCustomerCount = 0;
+        if (isSaleVolume) {
+          regCustomerCount =
+            Number(
+              reg.total_customer_count !== undefined
+                ? reg.total_customer_count
+                : reg.customer_count,
+            ) || 0;
+          if (!regCustomerCount && Array.isArray(reg.branches)) {
+            regCustomerCount = reg.branches.reduce(
+              (sum, b) => sum + (Number(b.customer_count) || 0),
+              0,
+            );
+          }
+        }
+        const regAvg =
+          regCustomerCount > 0 ? Math.round(regCount / regCustomerCount) : 0;
+
+        cards.push({
+          id: `region-${reg.region_id || idx}`,
+          title: `${idx + 2}. ${String(reg.region || reg.region_name || "").toUpperCase()}`,
+          totalAmount: regCount,
+          totalFormatted:
+            regCount > 0 ? `₹${Number(regCount).toLocaleString("en-IN")}` : "0",
+          rateLabel: `${pct}% In ${reg.region || reg.region_name}`,
+          color: themeColor,
+          customerCount: isSaleVolume ? regCustomerCount : undefined,
+          avgAmount: isSaleVolume ? regAvg : undefined,
+          users: regUsers,
+        });
+      });
+
+      return cards;
+    } else {
+      // -----------------------------------------------------------------------
+      // Case 2: One Region Chosen (OVERALL for region + that region's branches)
+      // -----------------------------------------------------------------------
+      const selectedReg =
+        apiRegions.find(
+          (r) =>
+            String(r.region_id) === String(selectedRegionId) ||
+            String(r.region || r.region_name || "").toLowerCase() ===
+              String(selectedRegionId).toLowerCase(),
+        ) || apiRegions[0];
+
+      if (!selectedReg) return [];
+
+      // Collect all users in this region
+      const regAllUsersMap = {};
+      let calculatedRegTotal = 0;
+
+      (selectedReg.branches || []).forEach((br) => {
+        (br.users || []).forEach((u) => {
+          const key = u.user_id || u.view_user_id || u.user_name;
+          const amount =
+            Number(
+              u.amount !== undefined
+                ? u.amount
+                : u[metricKey] || u.count || u.customer_count,
+            ) || 0;
+          calculatedRegTotal += amount;
+          const displayName = u.view_user_id
+            ? `${u.view_user_id} - ${u.user_name}`
+            : u.user_name;
+
+          if (!regAllUsersMap[key]) {
+            regAllUsersMap[key] = {
+              id: key,
+              name: displayName,
+              count: amount,
+            };
+          } else {
+            regAllUsersMap[key].count += amount;
+          }
+        });
+      });
+
+      const regTotal =
+        Number(
+          selectedReg.total !== undefined
+            ? selectedReg.total
+            : selectedReg[metricKey] ||
+                selectedReg.total_count ||
+                selectedReg.total_amount,
+        ) ||
+        calculatedRegTotal ||
+        Number(
+          newMetricData?.total !== undefined
+            ? newMetricData.total
+            : overallTotalValue,
+        ) ||
+        0;
+
+      const overallRegUsers = Object.values(regAllUsersMap).sort(
+        (a, b) => b.count - a.count,
+      );
+
+      const isSaleVolume = metricKey === "sale_volume";
+      let regTotalCustomerCount = 0;
+      if (isSaleVolume) {
+        regTotalCustomerCount =
+          Number(
+            selectedReg.total_customer_count !== undefined
+              ? selectedReg.total_customer_count
+              : selectedReg.customer_count,
+          ) || 0;
+        if (!regTotalCustomerCount && Array.isArray(selectedReg.branches)) {
+          regTotalCustomerCount = selectedReg.branches.reduce(
+            (sum, b) => sum + (Number(b.customer_count) || 0),
+            0,
+          );
+        }
+      }
+      const regOverallAvg =
+        regTotalCustomerCount > 0
+          ? Math.round(regTotal / regTotalCustomerCount)
+          : 0;
+
+      const cards = [
+        {
+          id: `overall-${selectedReg.region_id || "sel"}`,
+          title: "1. OVERALL",
+          totalAmount: regTotal,
+          totalFormatted:
+            regTotal > 0 ? `₹${Number(regTotal).toLocaleString("en-IN")}` : "0",
+          rateLabel: "TOTAL",
+          color: themeColor,
+          customerCount: isSaleVolume ? regTotalCustomerCount : undefined,
+          avgAmount: isSaleVolume ? regOverallAvg : undefined,
+          users: overallRegUsers,
+        },
+      ];
+
+      // Branch cards
+      const branchesToDisplay = selectedBranchId
+        ? (selectedReg.branches || []).filter(
+            (b) => String(b.branch_id || b.id) === String(selectedBranchId),
+          )
+        : selectedReg.branches || [];
+
+      branchesToDisplay.forEach((br, bIdx) => {
+        const brUsers = (br.users || [])
+          .map((u) => ({
+            id: u.user_id || u.view_user_id || u.user_name,
+            name: u.view_user_id
+              ? `${u.view_user_id} - ${u.user_name}`
+              : u.user_name,
+            count:
+              Number(
+                u.amount !== undefined
+                  ? u.amount
+                  : u[metricKey] || u.count || u.customer_count,
+              ) || 0,
+          }))
+          .sort((a, b) => b.count - a.count);
+
+        const calculatedBrTotal = brUsers.reduce((sum, u) => sum + u.count, 0);
+        const brCount =
+          Number(
+            br.total !== undefined
+              ? br.total
+              : br[metricKey] || br.total_count || br.total_amount,
+          ) ||
+          calculatedBrTotal ||
+          0;
+        const pct =
+          regTotal > 0 ? ((brCount / regTotal) * 100).toFixed(1) : "0.0";
+
+        let brCustomerCount = 0;
+        if (isSaleVolume) {
+          brCustomerCount = Number(br.customer_count) || 0;
+        }
+        const brAvg =
+          brCustomerCount > 0 ? Math.round(brCount / brCustomerCount) : 0;
+
+        cards.push({
+          id: `branch-${br.branch_id || bIdx}`,
+          title: `${bIdx + 2}. ${String(br.branch_name || br.name || "").toUpperCase()}`,
+          totalAmount: brCount,
+          totalFormatted:
+            brCount > 0 ? `₹${Number(brCount).toLocaleString("en-IN")}` : "0",
+          rateLabel: `${pct}% In ${br.branch_name || br.name}`,
+          color: themeColor,
+          customerCount: isSaleVolume ? brCustomerCount : undefined,
+          avgAmount: isSaleVolume ? brAvg : undefined,
+          users: brUsers,
+        });
+      });
+
+      return cards;
+    }
+  };
+
+  const ACCOUNTS_SECTIONS_CONFIG = [
+    {
+      id: "sale_volume",
+      metricKey: "sale_volume",
+      newKey: "sale_volume_new",
+      title: "Sale Volume",
+      icon: <FiTrendingUp style={{ color: "#4f46e5" }} size={19} />,
+      badgeBg: "#f5f3ff",
+      badgeColor: "#4f46e5",
+      themeColor: "#4f46e5",
+      totalAmount:
+        reportData.sale_volume_new?.total !== undefined
+          ? reportData.sale_volume_new.total
+          : reportData.sale_volume,
+    },
+    {
+      id: "collection",
+      metricKey: "collection",
+      newKey: "collection_new",
+      title: "Collection",
+      icon: <FaRupeeSign style={{ color: "#059669" }} size={18} />,
+      badgeBg: "#ecfdf5",
+      badgeColor: "#059669",
+      themeColor: "#059669",
+      totalAmount:
+        reportData.collection_new?.total !== undefined
+          ? reportData.collection_new.total
+          : reportData.collection,
+    },
+    {
+      id: "pending_payment",
+      metricKey: "pending_payment",
+      newKey: "pending_payment_new",
+      title: "Pending Payment",
+      icon: <FiClock style={{ color: "#dc2626" }} size={19} />,
+      badgeBg: "#fef2f2",
+      badgeColor: "#dc2626",
+      themeColor: "#dc2626",
+      totalAmount:
+        reportData.pending_payment_new?.total !== undefined
+          ? reportData.pending_payment_new.total
+          : reportData.pending_payment,
+    },
+    {
+      id: "new_payment",
+      metricKey: "new_payment",
+      newKey: "new_payment_new",
+      title: "New Payment Collection",
+      icon: <LuIndianRupee style={{ color: "#0284c7" }} size={18} />,
+      badgeBg: "#f0f9ff",
+      badgeColor: "#0284c7",
+      themeColor: "#0284c7",
+      totalAmount:
+        reportData.new_payment_new?.total !== undefined
+          ? reportData.new_payment_new.total
+          : reportData.new_payment_collection || reportData.new_payment,
+    },
+    {
+      id: "re_payment",
+      metricKey: "re_payment",
+      newKey: "re_payment_new",
+      title: "Re-Payment Collection",
+      icon: <LuRefreshCw style={{ color: "#ea580c" }} size={18} />,
+      badgeBg: "#fff7ed",
+      badgeColor: "#ea580c",
+      themeColor: "#ea580c",
+      totalAmount:
+        reportData.re_payment_new?.total !== undefined
+          ? reportData.re_payment_new.total
+          : reportData.re_payment_collection || reportData.re_payment,
+    },
+    {
+      id: "total_collection",
+      metricKey: "total_collection",
+      newKey: "total_collection_new",
+      title: "Total Collection",
+      icon: <TbTargetArrow style={{ color: "#059669" }} size={19} />,
+      badgeBg: "#ecfdf5",
+      badgeColor: "#059669",
+      themeColor: "#059669",
+      totalAmount:
+        reportData.total_collection_new?.total !== undefined
+          ? reportData.total_collection_new.total
+          : reportData.total_collection,
+    },
+  ];
+
+  // ---------------------------------------------------------------------------
   // PDF Export
   // ---------------------------------------------------------------------------
   const handleDownloadPDF = async () => {
@@ -835,86 +2254,246 @@ export default function AccountsReport({
       rows.push(["Generated At:", moment().format("YYYY-MM-DD HH:mm:ss")]);
       rows.push([]);
 
-      // 1. Total Sales & Realization
-      rows.push(["1. TOTAL SALES & REALIZATION"]);
+      // Executive KPI Overview Summary
+      rows.push(["EXECUTIVE FINANCIAL KPI SUMMARY"]);
       rows.push([
         "Metric Name",
         "Raw Amount (₹)",
         "Formatted Amount",
-        "Daily Average",
-        "Share / Ratio",
+        "Customer Count / Ratio",
+        "Notes",
       ]);
       rows.push([
         "Sale Volume",
-        reportData.sale_volume,
-        `₹${Number(reportData.sale_volume).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.saleVolumeAvgPerAdmission).toLocaleString("en-IN")} / admission`,
-        `${Number(reportData.admission_total || 0).toLocaleString("en-IN")} ${Number(reportData.admission_total) === 1 ? "admission" : "admissions"}`,
+        accountsAnalytics.saleVolume,
+        `₹${Number(accountsAnalytics.saleVolume).toLocaleString("en-IN")}`,
+        `${Number(accountsAnalytics.admissionTotal || 0).toLocaleString("en-IN")} admissions`,
+        `Avg: ₹${Number(accountsAnalytics.saleVolumeAvgPerAdmission || 0).toLocaleString("en-IN")} / admission`,
       ]);
       rows.push([
-        "  - Course Fees (Breakup)",
-        reportData.course_fees,
-        `₹${Number(reportData.course_fees).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.courseFeesDailyAvg).toLocaleString("en-IN")} / day`,
+        "Course Fees",
+        accountsAnalytics.courseFees,
+        `₹${Number(accountsAnalytics.courseFees).toLocaleString("en-IN")}`,
         `${accountsAnalytics.courseFeesPercent}% of Sale Volume`,
+        `Daily Avg: ₹${Number(accountsAnalytics.courseFeesDailyAvg || 0).toLocaleString("en-IN")}`,
       ]);
       rows.push([
-        "  - GST Amount 18% (Breakup)",
-        reportData.gst_amount,
-        `₹${Number(reportData.gst_amount).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.gstAmountDailyAvg).toLocaleString("en-IN")} / day`,
+        "GST Amount (18%)",
+        accountsAnalytics.gstAmount,
+        `₹${Number(accountsAnalytics.gstAmount).toLocaleString("en-IN")}`,
         `${accountsAnalytics.gstAmountPercent}% of Sale Volume`,
+        `Daily Avg: ₹${Number(accountsAnalytics.gstAmountDailyAvg || 0).toLocaleString("en-IN")}`,
       ]);
       rows.push([
         "Collection",
-        reportData.collection,
-        `₹${Number(reportData.collection).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.collectionDailyAvg).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.salesCollectionRatio} of Sale Volume`,
-      ]);
-      rows.push([
-        "Pending Payment",
-        reportData.pending_payment,
-        `₹${Number(reportData.pending_payment).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.pendingPaymentDailyAvg).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.pendingRatio} of Sale Volume`,
-      ]);
-      rows.push([]);
-
-      // 2. Collections & Target Performance
-      rows.push(["2. COLLECTIONS & TARGET PERFORMANCE"]);
-      rows.push([
-        "Metric Name",
-        "Raw Amount (₹)",
-        "Formatted Amount",
-        "Daily Average",
-        "Share / Target Status",
-      ]);
-      rows.push([
-        "New payment Collection",
-        reportData.new_payment_collection,
-        `₹${Number(reportData.new_payment_collection).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.newPaymentCollectionDailyAvg).toLocaleString("en-IN")} / day`,
-        accountsAnalytics.newPaymentRatio,
-      ]);
-      rows.push([
-        "Re-Payment Collection",
-        reportData.re_payment_collection,
-        `₹${Number(reportData.re_payment_collection).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.rePaymentCollectionDailyAvg).toLocaleString("en-IN")} / day`,
-        accountsAnalytics.rePaymentRatio,
+        accountsAnalytics.collection,
+        `₹${Number(accountsAnalytics.collection).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.salesCollectionRatio} realized`,
+        `Daily Avg: ₹${Number(accountsAnalytics.collectionDailyAvg || 0).toLocaleString("en-IN")}`,
       ]);
       rows.push([
         "Total Collection",
-        reportData.total_collection,
-        `₹${Number(reportData.total_collection).toLocaleString("en-IN")}`,
-        `₹${Number(accountsAnalytics.totalCollectionDailyAvg).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.isTargetAchieved ? "Target Achieved" : "Below ₹3L/Day Target"} (${accountsAnalytics.targetAchievementPercent}% of ₹${Number(accountsAnalytics.periodTarget).toLocaleString("en-IN")})`,
+        accountsAnalytics.totalCollection,
+        `₹${Number(accountsAnalytics.totalCollection).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.collectionRatio} of Sale Volume`,
+        accountsAnalytics.isTargetAchieved
+          ? "Target Achieved"
+          : `Below Target (${accountsAnalytics.targetAchievementPercent}%)`,
+      ]);
+      rows.push([
+        "New Payment Collection",
+        accountsAnalytics.newPaymentCollection,
+        `₹${Number(accountsAnalytics.newPaymentCollection).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.newPaymentRatio} of Collection`,
+        `Daily Avg: ₹${Number(accountsAnalytics.newPaymentCollectionDailyAvg || 0).toLocaleString("en-IN")}`,
+      ]);
+      rows.push([
+        "Re-Payment Collection",
+        accountsAnalytics.rePaymentCollection,
+        `₹${Number(accountsAnalytics.rePaymentCollection).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.rePaymentRatio} of Collection`,
+        `Daily Avg: ₹${Number(accountsAnalytics.rePaymentCollectionDailyAvg || 0).toLocaleString("en-IN")}`,
+      ]);
+      rows.push([
+        "Pending Payment",
+        accountsAnalytics.pendingPayment,
+        `₹${Number(accountsAnalytics.pendingPayment).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.pendingRatio} pending`,
+        `Daily Avg: ₹${Number(accountsAnalytics.pendingPaymentDailyAvg || 0).toLocaleString("en-IN")}`,
       ]);
       rows.push([]);
 
-      // 3. Payment Verification & Audit Status
-      rows.push(["3. PAYMENT VERIFICATION & AUDIT STATUS"]);
+      // Loop through all 6 Accounts Regional & User Distribution Sections
+      ACCOUNTS_SECTIONS_CONFIG.forEach((sec, sIdx) => {
+        const sectionNum = sIdx + 1;
+        const sectionTitle = selectedRegionId
+          ? `Branch-Wise ${sec.title} Summary & Regional Distribution`
+          : `${sec.title} Summary & Regional Distribution`;
+
+        rows.push([`${sectionNum}. ${sectionTitle.toUpperCase()}`]);
+
+        const isSecSaleVolume = sec.metricKey === "sale_volume";
+        if (isSecSaleVolume) {
+          rows.push([
+            "Metric Name",
+            "Total Amount (₹)",
+            "Formatted Amount",
+            "Total Customers",
+            "Sale Volume Avg (₹)",
+          ]);
+          const totalVol =
+            reportData.sale_volume_new?.total !== undefined
+              ? reportData.sale_volume_new.total
+              : accountsAnalytics.saleVolume;
+          const totalCust =
+            Number(reportData.admission_total) ||
+            (reportData.sale_volume_new?.user_customer_counts || []).reduce(
+              (sum, r) =>
+                sum + (Number(r.total_customer_count || r.customer_count) || 0),
+              0,
+            );
+          const avgVol =
+            totalCust > 0 ? Math.round(Number(totalVol) / totalCust) : 0;
+          rows.push([
+            sec.title,
+            Number(totalVol),
+            `₹${Number(totalVol).toLocaleString("en-IN")}`,
+            `${Number(totalCust).toLocaleString("en-IN")} customers`,
+            `₹${Number(avgVol).toLocaleString("en-IN")}`,
+          ]);
+        } else {
+          rows.push([
+            "Metric Name",
+            "Total Amount (₹)",
+            "Formatted Amount",
+            "Share / Status",
+          ]);
+          const totalVal = sec.totalAmount;
+          let shareStatus = "";
+          if (sec.metricKey === "collection") {
+            shareStatus = `${accountsAnalytics.salesCollectionRatio} realized`;
+          } else if (sec.metricKey === "pending_payment") {
+            shareStatus = `${accountsAnalytics.pendingRatio} pending`;
+          } else if (sec.metricKey === "new_payment") {
+            shareStatus = `${accountsAnalytics.newPaymentRatio} of collection`;
+          } else if (sec.metricKey === "re_payment") {
+            shareStatus = `${accountsAnalytics.rePaymentRatio} installments`;
+          } else if (sec.metricKey === "total_collection") {
+            shareStatus = `${accountsAnalytics.isTargetAchieved ? "Target Achieved" : "Below ₹3L/Day Target"} (${accountsAnalytics.targetAchievementPercent}% of ₹${Number(accountsAnalytics.periodTarget).toLocaleString("en-IN")})`;
+          }
+          rows.push([
+            sec.title,
+            Number(totalVal),
+            `₹${Number(totalVal).toLocaleString("en-IN")}`,
+            shareStatus,
+          ]);
+        }
+        rows.push([]);
+
+        // Detailed Regional Cards and Ranked Users
+        const cards = buildRegionalCardsData(
+          sec.metricKey,
+          sec.totalAmount,
+          sec.themeColor,
+          sec.newKey,
+        );
+
+        if (isSecSaleVolume) {
+          rows.push([
+            "Division / Card",
+            "Division Total (₹)",
+            "Formatted Division Total",
+            "Share / Rate",
+            "Customer Count",
+            "Sale Volume Avg (₹)",
+            "User Rank",
+            "Counsellor / User Name",
+            "User Amount (₹)",
+            "Formatted User Amount",
+          ]);
+          cards.forEach((card) => {
+            if (!card.users || card.users.length === 0) {
+              rows.push([
+                card.title,
+                card.totalAmount,
+                card.totalFormatted,
+                card.rateLabel,
+                card.customerCount !== undefined
+                  ? `${card.customerCount} customers`
+                  : "-",
+                card.avgAmount !== undefined
+                  ? `₹${Number(card.avgAmount).toLocaleString("en-IN")}`
+                  : "-",
+                "-",
+                "No user records",
+                0,
+                "₹0",
+              ]);
+            } else {
+              card.users.forEach((u, uIdx) => {
+                rows.push([
+                  card.title,
+                  card.totalAmount,
+                  card.totalFormatted,
+                  card.rateLabel,
+                  card.customerCount !== undefined
+                    ? `${card.customerCount} customers`
+                    : "-",
+                  card.avgAmount !== undefined
+                    ? `₹${Number(card.avgAmount).toLocaleString("en-IN")}`
+                    : "-",
+                  uIdx + 1,
+                  u.name,
+                  u.count,
+                  `₹${Number(u.count).toLocaleString("en-IN")}`,
+                ]);
+              });
+            }
+          });
+        } else {
+          rows.push([
+            "Division / Card",
+            "Division Total (₹)",
+            "Formatted Division Total",
+            "Share / Rate",
+            "User Rank",
+            "Counsellor / User Name",
+            "User Amount (₹)",
+            "Formatted User Amount",
+          ]);
+          cards.forEach((card) => {
+            if (!card.users || card.users.length === 0) {
+              rows.push([
+                card.title,
+                card.totalAmount,
+                card.totalFormatted,
+                card.rateLabel,
+                "-",
+                "No user records",
+                0,
+                "₹0",
+              ]);
+            } else {
+              card.users.forEach((u, uIdx) => {
+                rows.push([
+                  card.title,
+                  card.totalAmount,
+                  card.totalFormatted,
+                  card.rateLabel,
+                  uIdx + 1,
+                  u.name,
+                  u.count,
+                  `₹${Number(u.count).toLocaleString("en-IN")}`,
+                ]);
+              });
+            }
+          });
+        }
+        rows.push([]);
+      });
+
+      // 7. Payment Verification & Audit Status
+      rows.push(["7. PAYMENT VERIFICATION & AUDIT STATUS"]);
       rows.push([
         "Metric Name",
         "Raw Amount (₹)",
@@ -948,8 +2527,23 @@ export default function AccountsReport({
       const worksheet = XLSX.utils.aoa_to_sheet(rows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Accounts Report");
-      const dateStr = dayjs().format("YYYY-MM-DD");
-      XLSX.writeFile(workbook, `ACTE_Accounts_Report_${dateStr}.csv`);
+
+      const startDateStr = selectedDates?.[0]
+        ? typeof selectedDates[0] === "string" && selectedDates[0].length === 10
+          ? selectedDates[0]
+          : moment(selectedDates[0]).format("YYYY-MM-DD")
+        : "";
+      const endDateStr = selectedDates?.[1]
+        ? typeof selectedDates[1] === "string" && selectedDates[1].length === 10
+          ? selectedDates[1]
+          : moment(selectedDates[1]).format("YYYY-MM-DD")
+        : "";
+      const csvFileName =
+        startDateStr && endDateStr
+          ? `Accounts Report ${startDateStr} to ${endDateStr}.csv`
+          : `Accounts Report.csv`;
+
+      XLSX.writeFile(workbook, csvFileName);
       CommonMessage("success", "CSV downloaded successfully!");
     } catch (error) {
       console.error("CSV export error:", error);
@@ -1238,391 +2832,43 @@ export default function AccountsReport({
             </div>
           )}
 
-          {/* ----------------------------------------------------------------
-              SECTION 1: Total Sales & Realization (3 Cards)
-              ---------------------------------------------------------------- */}
-          <div
-            className="presales_section_header"
-            style={{ marginTop: isExporting ? 20 : 6 }}
-          >
-            <h2 className="presales_section_title">
-              <HiOutlineClipboardDocumentCheck
-                style={{ color: "#7c3aed" }}
-                size={20}
-              />{" "}
-              Total Sales & Realization
-            </h2>
-            <span
-              className="presales_section_title_badge"
-              style={{ background: "#f5f3ff", color: "#7c3aed" }}
-            >
-              Sales Volume, Collection & Pending Receivables
-            </span>
-          </div>
+          {/* ====================================================================
+              Accounts Analytics & Regional Distribution Sections (6 Metrics)
+              1. Sale Volume Summary & Regional Distribution
+              2. Collection Summary & Regional Distribution
+              3. Pending Payment Summary & Regional Distribution
+              4. New Payment Collection Summary & Regional Distribution
+              5. Re-Payment Collection Summary & Regional Distribution
+              6. Total Collection Summary & Regional Distribution
+              ==================================================================== */}
+          {ACCOUNTS_SECTIONS_CONFIG.map((sec, sIdx) => {
+            const sectionTitle = selectedRegionId
+              ? `Branch-Wise ${sec.title} Summary`
+              : `${sec.title} Summary & Regional Distribution`;
+            const badgeText = selectedRegionId
+              ? "Overall & Branch Divisions"
+              : "Overall & Regional Divisions";
+            const cards = buildRegionalCardsData(
+              sec.metricKey,
+              sec.totalAmount,
+              sec.themeColor,
+              sec.newKey,
+            );
 
-          <Row gutter={[16, 16]}>
-            {/* Card 1: Sale Volume */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div
-                className="presales_stat_card presales_theme_indigo"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  height: "100%",
-                }}
-              >
-                <div>
-                  <div className="presales_card_top">
-                    <div>
-                      <p className="presales_stat_label">Sale Volume</p>
-                      <h3
-                        className="presales_stat_value"
-                        style={{ color: "#4f46e5" }}
-                        title={`₹${Number(reportData.sale_volume).toLocaleString("en-IN")}`}
-                      >
-                        ₹
-                        {Number(reportData.sale_volume).toLocaleString("en-IN")}
-                      </h3>
-                    </div>
-                    <div className="presales_stat_icon_wrapper">
-                      <FiTrendingUp size={20} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="presales_card_bottom">
-                  <span
-                    className="presales_badge presales_avg_badge"
-                    title={`Average per admission: ₹${Number(reportData.sale_volume).toLocaleString("en-IN")} / ${Number(reportData.admission_total || 0).toLocaleString("en-IN")} admissions`}
-                  >
-                    <HiOutlineSparkles size={13} />
-                    <span className="presales_avg_label">Average:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.saleVolumeAvgPerAdmission,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${Number(reportData.admission_total || 0).toLocaleString("en-IN")} total admissions`}
-                  >
-                    {Number(reportData.admission_total || 0).toLocaleString(
-                      "en-IN",
-                    )}{" "}
-                    {Number(reportData.admission_total) === 1
-                      ? "admission"
-                      : "admissions"}
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 2: Collection (Sales Realized) */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div
-                className="presales_stat_card presales_theme_emerald"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  height: "100%",
-                }}
-              >
-                <div>
-                  <div className="presales_card_top">
-                    <div>
-                      <p className="presales_stat_label">Collection</p>
-                      <h3
-                        className="presales_stat_value"
-                        style={{ color: "#059669" }}
-                        title={`₹${Number(reportData.collection).toLocaleString("en-IN")}`}
-                      >
-                        ₹{Number(reportData.collection).toLocaleString("en-IN")}
-                      </h3>
-                    </div>
-                    <div className="presales_stat_icon_wrapper">
-                      <FaRupeeSign size={20} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiCheckCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.collectionDailyAvg,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${accountsAnalytics.salesCollectionRatio} of Sale Volume`}
-                  >
-                    {accountsAnalytics.salesCollectionRatio} realized
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 3: Pending Payment */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div
-                className="presales_stat_card presales_theme_amber"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  height: "100%",
-                }}
-              >
-                <div>
-                  <div className="presales_card_top">
-                    <div>
-                      <p className="presales_stat_label">Pending Payment</p>
-                      <h3
-                        className="presales_stat_value"
-                        style={{ color: "#d97706" }}
-                        title={`₹${Number(reportData.pending_payment).toLocaleString("en-IN")}`}
-                      >
-                        ₹
-                        {Number(reportData.pending_payment).toLocaleString(
-                          "en-IN",
-                        )}
-                      </h3>
-                    </div>
-                    <div className="presales_stat_icon_wrapper">
-                      <FiClock size={20} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiAlertCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.pendingPaymentDailyAvg,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${accountsAnalytics.pendingRatio} of Sale Volume outstanding`}
-                  >
-                    {accountsAnalytics.pendingRatio} pending
-                  </span>
-                </div>
-              </div>
-            </Col>
-          </Row>
-
-          {/* ----------------------------------------------------------------
-              SECTION 2: Collections & Target Tracking (3 Cards)
-              ---------------------------------------------------------------- */}
-          <div className="presales_section_header" style={{ marginTop: 28 }}>
-            <h2 className="presales_section_title">
-              <TbTargetArrow style={{ color: "#059669" }} size={20} />{" "}
-              Collections & Target Tracking
-            </h2>
-            <span
-              className="presales_section_title_badge"
-              style={{ background: "#ecfdf5", color: "#059669" }}
-            >
-              Payment Breakdown & ₹3L/Day Target Tracking
-            </span>
-          </div>
-
-          <Row gutter={[16, 16]}>
-            {/* Card 1: New payment Collection */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_sky">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">
-                      New payment Collection
-                    </p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#0284c7" }}
-                      title={`₹${Number(reportData.new_payment_collection).toLocaleString("en-IN")}`}
-                    >
-                      ₹
-                      {Number(reportData.new_payment_collection).toLocaleString(
-                        "en-IN",
-                      )}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <LuIndianRupee size={20} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiCheckCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.newPaymentCollectionDailyAvg,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${accountsAnalytics.newPaymentRatio} of collection`}
-                  >
-                    {accountsAnalytics.newPaymentRatio} new admissions
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 2: Re-Payment Collection */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_orange">
-                <div className="presales_card_top">
-                  <div>
-                    <p className="presales_stat_label">Re-Payment Collection</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#ea580c" }}
-                      title={`₹${Number(reportData.re_payment_collection).toLocaleString("en-IN")}`}
-                    >
-                      ₹
-                      {Number(reportData.re_payment_collection).toLocaleString(
-                        "en-IN",
-                      )}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <LuRefreshCw size={19} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <LuRefreshCw size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.rePaymentCollectionDailyAvg,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={`${accountsAnalytics.rePaymentRatio} of collection`}
-                  >
-                    {accountsAnalytics.rePaymentRatio} installments
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 3: Total Collection (with ₹3L Target Achievement Indicator) */}
-            <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-              <div className="presales_stat_card presales_theme_emerald">
-                <div className="presales_card_top" style={{ marginBottom: 8 }}>
-                  <div>
-                    <p className="presales_stat_label" style={{ margin: 0 }}>
-                      Total Collection
-                    </p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#059669", marginTop: 4 }}
-                      title={`₹${Number(reportData.total_collection).toLocaleString("en-IN")}`}
-                    >
-                      ₹
-                      {Number(reportData.total_collection).toLocaleString(
-                        "en-IN",
-                      )}
-                    </h3>
-                  </div>
-                  <div className="presales_stat_icon_wrapper">
-                    <FaRupeeSign size={20} />
-                  </div>
-                </div>
-
-                {/* Daily Target ₹3L/Day Achievement Status */}
-                <Tooltip
-                  title={`Target: ₹3,00,000/day × ${accountsAnalytics.daysDiff} ${
-                    accountsAnalytics.daysDiff === 1 ? "day" : "days"
-                  } = ₹${Number(accountsAnalytics.periodTarget).toLocaleString("en-IN")} | ${
-                    accountsAnalytics.isTargetAchieved
-                      ? `Achieved (+₹${accountsAnalytics.targetDifference.toLocaleString("en-IN")} above target)`
-                      : `Short by ₹${accountsAnalytics.targetDifference.toLocaleString("en-IN")}`
-                  }`}
-                >
-                  <div style={{ marginBottom: 4 }}>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                        fontSize: "11px",
-                        fontWeight: 600,
-                        background: accountsAnalytics.isTargetAchieved
-                          ? "#ecfdf5"
-                          : "#fff1f2",
-                        color: accountsAnalytics.isTargetAchieved
-                          ? "#059669"
-                          : "#e11d48",
-                        border: `1px solid ${
-                          accountsAnalytics.isTargetAchieved
-                            ? "#a7f3d0"
-                            : "#fecdd3"
-                        }`,
-                      }}
-                    >
-                      {accountsAnalytics.isTargetAchieved ? (
-                        <FiArrowUp size={12} />
-                      ) : (
-                        <FiArrowDown size={12} />
-                      )}
-                      {accountsAnalytics.isTargetAchieved
-                        ? `₹3L/day Target Achieved (${accountsAnalytics.targetAchievementPercent}%)`
-                        : `Below ₹3L/day Target (${accountsAnalytics.targetAchievementPercent}%)`}
-                    </span>
-                  </div>
-                </Tooltip>
-
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <FiCheckCircle size={12} />
-                    <span className="presales_avg_label">Daily Avg:</span>
-                    <strong className="presales_avg_val">
-                      ₹
-                      {Number(
-                        accountsAnalytics.totalCollectionDailyAvg,
-                      ).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                  <span
-                    className="presales_stat_subtext"
-                    title={
-                      convenienceFeesType === "Yes"
-                        ? "Convenience fees included"
-                        : "Convenience fees excluded"
-                    }
-                  >
-                    {convenienceFeesType === "Yes"
-                      ? "fees included"
-                      : "fees excluded"}
-                  </span>
-                </div>
-              </div>
-            </Col>
-          </Row>
+            return (
+              <AccountsRegionalSection
+                key={sec.id}
+                title={sectionTitle}
+                icon={sec.icon}
+                badgeText={badgeText}
+                badgeStyle={{ background: sec.badgeBg, color: sec.badgeColor }}
+                cards={cards}
+                isExporting={isExporting}
+                themeColor={sec.themeColor}
+                marginTop={sIdx === 0 ? (isExporting ? 20 : 6) : 28}
+              />
+            );
+          })}
 
           {/* ----------------------------------------------------------------
               SECTION 3: Payment Verification & Audit Status (3 Cards)

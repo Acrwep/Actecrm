@@ -1,31 +1,78 @@
-import React from "react";
+import React, { useState } from "react";
 import { Button, Tooltip } from "antd";
-import { FaRegCopy } from "react-icons/fa6";
+import { FaRegCopy, FaCheck } from "react-icons/fa6";
+import { CommonMessage } from "../Common/CommonMessage";
 import "./styles.css";
 
-const CustomerStatusRenderer = ({ text, record = {}, classPercent }) => {
+export const CopyFormLink = ({ record = {} }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = (e) => {
+    e?.stopPropagation?.();
+    const link = `${import.meta.env.VITE_EMAIL_URL}/customer-registration/${record?.id}`;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(link);
+    } else {
+      const textArea = document.createElement("textarea");
+      textArea.value = link;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textArea);
+    }
+    CommonMessage("success", "Link Copied");
+    setCopied(true);
+    setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+  };
+
+  return (
+    <Tooltip
+      placement="top"
+      title={copied ? "Link Copied!" : "Copy form link"}
+      trigger={["hover"]}
+    >
+      <span
+        onClick={handleCopy}
+        style={{
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          lineHeight: 1,
+        }}
+      >
+        {copied ? (
+          <FaCheck
+            size={14}
+            color="#16a34a"
+            className="customers_formlink_copybutton"
+          />
+        ) : (
+          <FaRegCopy size={14} className="customers_formlink_copybutton" />
+        )}
+      </span>
+    </Tooltip>
+  );
+};
+
+const CustomerStatusRenderer = ({
+  text,
+  record = {},
+  classPercent,
+  showCopy = true,
+}) => {
   if (text === "Form Pending") {
+    if (!showCopy) {
+      return (
+        <Button className="customers_status_formpending_button">{text}</Button>
+      );
+    }
     return (
       <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
         <Button className="customers_status_formpending_button">{text}</Button>
-
-        <Tooltip
-          placement="top"
-          title="Copy form link"
-          trigger={["hover", "click"]}
-        >
-          <FaRegCopy
-            size={14}
-            className="customers_formlink_copybutton"
-            style={{ cursor: "pointer" }}
-            onClick={() => {
-              navigator.clipboard.writeText(
-                `${import.meta.env.VITE_EMAIL_URL}/customer-registration/${record.id}`,
-              );
-              CommonMessage("success", "Link Copied");
-            }}
-          />
-        </Tooltip>
+        <CopyFormLink record={record} />
       </div>
     );
   }
