@@ -28,7 +28,6 @@ api.interceptors.request.use(
     return Promise.reject(error);
   },
 );
-
 // const apiFetch = async (endPoint, options = {}) => {
 //   const headers = {
 //     ...(options.body instanceof FormData
@@ -62,7 +61,7 @@ api.interceptors.request.use(
 //       body: JSON.stringify(payload),
 //     }),
 
-//   post: (url, payload) =>
+//   put: (url, payload) =>
 //     apiFetch(url, {
 //       method: "PUT",
 //       body: JSON.stringify(payload),
@@ -77,6 +76,7 @@ api.interceptors.request.use(
 //     throw error;
 //   }
 // };
+
 //login api
 export const LoginApi = async (payload) => {
   try {
