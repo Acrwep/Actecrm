@@ -381,16 +381,7 @@ function BranchExpandedPanel({ branch }) {
 
   const dailyData = useMemo(() => {
     const list = branch?.dailyHistory || [];
-    const active = list.filter(
-      (d) =>
-        d.sale_volume > 0 ||
-        d.total_collection > 0 ||
-        d.collection > 0 ||
-        d.pending_payment > 0 ||
-        d.new_payment > 0 ||
-        d.re_payment > 0,
-    );
-    return active.length > 0 ? active : list;
+    return list;
   }, [branch?.dailyHistory]);
 
   const usersData = branch?.users || [];
@@ -538,16 +529,7 @@ function BranchExpandedPanel({ branch }) {
 function CounsellorExpandedPanel({ counsellor }) {
   const dailyData = useMemo(() => {
     const list = counsellor?.dailyHistory || [];
-    const active = list.filter(
-      (d) =>
-        d.sale_volume > 0 ||
-        d.total_collection > 0 ||
-        d.collection > 0 ||
-        d.pending_payment > 0 ||
-        d.new_payment > 0 ||
-        d.re_payment > 0,
-    );
-    return active.length > 0 ? active : list;
+    return list;
   }, [counsellor?.dailyHistory]);
 
   return (

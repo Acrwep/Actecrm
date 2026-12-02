@@ -261,8 +261,7 @@ function BranchExpandedPanel({ branch }) {
 
   const dailyData = useMemo(() => {
     const list = branch?.dailyHistory || [];
-    const active = list.filter((d) => (d.admissions || 0) > 0);
-    return active.length > 0 ? active : list;
+    return list;
   }, [branch?.dailyHistory]);
 
   const usersData = branch?.usersList || [];
@@ -411,8 +410,7 @@ function BranchExpandedPanel({ branch }) {
 function UserExpandedPanel({ user }) {
   const dailyData = useMemo(() => {
     const list = user?.dailyHistory || [];
-    const active = list.filter((d) => (d.admissions || 0) > 0);
-    return active.length > 0 ? active : list;
+    return list;
   }, [user?.dailyHistory]);
 
   return (
