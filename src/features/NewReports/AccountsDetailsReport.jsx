@@ -2001,7 +2001,7 @@ export default function AccountsDetailsReport({
     try {
       setIsExporting(true);
       CommonMessage("info", "Generating Accounts Detailed PDF...");
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 120));
       if (document.fonts) await document.fonts.ready;
 
       const rootEl = pdfTemplateRef.current;
@@ -2019,14 +2019,32 @@ export default function AccountsDetailsReport({
       const pdfH = pdf.internal.pageSize.getHeight();
 
       for (let i = 0; i < pages.length; i++) {
-        const canvas = await html2canvas(pages[i], {
-          scale: 2,
-          useCORS: true,
+        const pageEl = pages[i];
+        const canvas = await html2canvas(pageEl, {
+          scale: 1.5,
+          useCORS: false,
           logging: false,
           backgroundColor: "#ffffff",
           windowWidth: 840,
+          removeContainer: true,
+          ignoreElements: (el) => {
+            if (!el || !el.classList) return false;
+            if (el.classList.contains("accounts_pdf_page") && el !== pageEl) {
+              return true;
+            }
+            if (el.classList.contains("accounts_details_ledger_card")) {
+              return true;
+            }
+            if (
+              el.classList.contains("ant-layout-sider") ||
+              el.classList.contains("ant-layout-header")
+            ) {
+              return true;
+            }
+            return false;
+          },
         });
-        const imgData = canvas.toDataURL("image/jpeg", 0.94);
+        const imgData = canvas.toDataURL("image/jpeg", 0.85);
         if (i > 0) pdf.addPage("a4", "portrait");
         pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
       }
@@ -2783,16 +2801,6 @@ export default function AccountsDetailsReport({
     [matrixDatesForCounsellors, buildHorizontalDateColumns],
   );
 
-  // Chunk counsellors into clean PDF pages (28 rows per page)
-  const pdfUserChunks = useMemo(() => {
-    const list = parsedData.allUsers || [];
-    const chunks = [];
-    for (let i = 0; i < list.length; i += 28) {
-      chunks.push(list.slice(i, i + 28));
-    }
-    return chunks.length > 0 ? chunks : [[]];
-  }, [parsedData.allUsers]);
-
   return (
     <div className="presales_report_wrapper">
       {/* ====================================================================
@@ -3384,7 +3392,7 @@ export default function AccountsDetailsReport({
                       ? "Search date or day..."
                       : uiSubTab === "branches"
                         ? "Search branch or region..."
-                        : "Search counsellor, ID or branch..."
+                        : "Search user, ID or branch..."
                   }
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -4109,591 +4117,1428 @@ export default function AccountsDetailsReport({
             "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
-        {isExporting && (
-          <div ref={pdfTemplateRef}>
-            {/* Page 1: KPI Summary & Date-Wise Ledger */}
-            <div
-              className="accounts_pdf_page"
-              style={{
-                width: 800,
-                height: 1130,
-                padding: "32px 36px",
-                background: "#ffffff",
-                boxSizing: "border-box",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    borderBottom: "2px solid #4f46e5",
-                    paddingBottom: 10,
-                    marginBottom: 14,
-                  }}
-                >
-                  <div>
-                    <h2
-                      style={{
-                        margin: 0,
-                        fontSize: 18,
-                        fontWeight: 800,
-                        color: "#1e1b4b",
-                      }}
-                    >
-                      ACCOUNTS DETAILED REPORT
-                    </h2>
-                    <div
-                      style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}
-                    >
-                      Date-Wise Financial Audit Ledger
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      textAlign: "right",
-                      fontSize: 10.5,
-                      color: "#475569",
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, color: "#4f46e5" }}>
-                      {selectedDates?.[0]
-                        ? moment(selectedDates[0]).format("DD MMM YYYY")
-                        : ""}{" "}
-                      -{" "}
-                      {selectedDates?.[1]
-                        ? moment(selectedDates[1]).format("DD MMM YYYY")
-                        : ""}
-                    </div>
-                    <div>Conv. Fees: {convenienceFeesType}</div>
-                  </div>
-                </div>
+        {isExporting &&
+          (() => {
+            const PDF_PAGE_STYLE = {
+              width: 800,
+              height: 1130,
+              padding: "32px 36px",
+              background: "#ffffff",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            };
 
-                {/* KPI Table */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(4, 1fr)",
-                    gap: 8,
-                    marginBottom: 16,
-                  }}
-                >
-                  {[
-                    {
-                      label: "SALE VOLUME",
-                      val: formatINR(parsedData.totals.sale_volume),
-                      color: "#4f46e5",
-                      bg: "#f5f3ff",
-                    },
-                    {
-                      label: "COLLECTION",
-                      val: formatINR(parsedData.totals.collection),
-                      color: "#059669",
-                      bg: "#ecfdf5",
-                    },
-                    {
-                      label: "PENDING PAYMENT",
-                      val: formatINR(parsedData.totals.pending_payment),
-                      color: "#dc2626",
-                      bg: "#fef2f2",
-                    },
-                    {
-                      label: "TOTAL COLLECTION",
-                      val: formatINR(parsedData.totals.total_collection),
-                      color: "#059669",
-                      bg: "#ecfdf5",
-                    },
-                  ].map((k) => (
-                    <div
-                      key={k.label}
-                      style={{
-                        background: k.bg,
-                        padding: "8px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #e2e8f0",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: 8.5,
-                          fontWeight: 700,
-                          color: "#475569",
-                        }}
-                      >
-                        {k.label}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 800,
-                          color: k.color,
-                          marginTop: 2,
-                        }}
-                      >
-                        {k.val}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            const sDateStr = selectedDates?.[0]
+              ? moment(selectedDates[0]).format("DD MMM YYYY")
+              : "";
+            const eDateStr = selectedDates?.[1]
+              ? moment(selectedDates[1]).format("DD MMM YYYY")
+              : "";
+            const pdfDateRange =
+              sDateStr && eDateStr ? `${sDateStr} - ${eDateStr}` : "";
 
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    fontSize: 9,
-                  }}
-                >
-                  <thead>
-                    <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
-                      <th style={{ padding: "6px 6px", textAlign: "left" }}>
-                        Date
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Sale Vol.
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Course Fees
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        GST
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Collection
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Pending
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        New Pay
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Re-Pay
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Total Coll.
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(parsedData.dailySummary || [])
-                      .slice(0, 31)
-                      .map((d, idx) => (
-                        <tr
-                          key={d.key}
-                          style={{
-                            background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                            borderBottom: "1px solid #e2e8f0",
-                          }}
-                        >
-                          <td style={{ padding: "5px 6px", fontWeight: 600 }}>
-                            {d.displayDate} ({d.weekday})
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 6px",
-                              textAlign: "right",
-                              color: "#4f46e5",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {formatINR(d.sale_volume)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 6px", textAlign: "right" }}
-                          >
-                            {formatINR(d.course_fees)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 6px", textAlign: "right" }}
-                          >
-                            {formatINR(d.gst_amount)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 6px",
-                              textAlign: "right",
-                              color: "#059669",
-                            }}
-                          >
-                            {formatINR(d.collection)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 6px",
-                              textAlign: "right",
-                              color: "#dc2626",
-                            }}
-                          >
-                            {formatINR(d.pending_payment)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 6px", textAlign: "right" }}
-                          >
-                            {formatINR(d.new_payment)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 6px", textAlign: "right" }}
-                          >
-                            {formatINR(d.re_payment)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 6px",
-                              textAlign: "right",
-                              color: "#7c3aed",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {formatINR(d.total_collection)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
+            const chunkArray = (arr, size) => {
+              const out = [];
+              for (let i = 0; i < arr.length; i += size) {
+                out.push(arr.slice(i, i + size));
+              }
+              return out.length > 0 ? out : [[]];
+            };
+
+            const renderPdfSectionHeader = (
+              title,
+              subtitle,
+              accent = "#4f46e5",
+            ) => (
               <div
                 style={{
-                  borderTop: "1px solid #e2e8f0",
-                  paddingTop: 6,
-                  fontSize: 9,
-                  color: "#94a3b8",
                   display: "flex",
                   justifyContent: "space-between",
+                  alignItems: "flex-end",
+                  borderBottom: `2px solid ${accent}`,
+                  paddingBottom: 8,
+                  marginBottom: 14,
                 }}
               >
-                <span>ACTE CRM Accounts Detailed Report</span>
-                <span>Page 1 of {1 + 1 + pdfUserChunks.length}</span>
-              </div>
-            </div>
-
-            {/* Page 2: Branch Performance Breakdown */}
-            <div
-              className="accounts_pdf_page"
-              style={{
-                width: 800,
-                height: 1130,
-                padding: "32px 36px",
-                background: "#ffffff",
-                boxSizing: "border-box",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    borderBottom: "2px solid #4f46e5",
-                    paddingBottom: 8,
-                    marginBottom: 14,
-                  }}
-                >
+                <div>
                   <h2
                     style={{
                       margin: 0,
                       fontSize: 16,
                       fontWeight: 800,
-                      color: "#1e1b4b",
+                      color: accent === "#0f172a" ? "#0f172a" : "#1e1b4b",
                     }}
                   >
-                    BRANCH PERFORMANCE BREAKDOWN
+                    {title}
                   </h2>
-                </div>
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    fontSize: 9.5,
-                  }}
-                >
-                  <thead>
-                    <tr style={{ background: "#4338ca", color: "#ffffff" }}>
-                      <th style={{ padding: "6px 6px", textAlign: "left" }}>
-                        Branch
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "center" }}>
-                        Region
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "center" }}>
-                        Cust
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Sale Vol.
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Collection
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Pending
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        New Pay
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Re-Pay
-                      </th>
-                      <th style={{ padding: "6px 6px", textAlign: "right" }}>
-                        Total Coll.
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(parsedData.allBranches || []).map((b, idx) => (
-                      <tr
-                        key={b.id}
-                        style={{
-                          background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                          borderBottom: "1px solid #e2e8f0",
-                        }}
-                      >
-                        <td style={{ padding: "5px 6px", fontWeight: 700 }}>
-                          {b.name}
-                        </td>
-                        <td style={{ padding: "5px 6px", textAlign: "center" }}>
-                          {b.region_name}
-                        </td>
-                        <td style={{ padding: "5px 6px", textAlign: "center" }}>
-                          {b.customer_count}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 6px",
-                            textAlign: "right",
-                            color: "#4f46e5",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {formatINR(b.sale_volume)}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 6px",
-                            textAlign: "right",
-                            color: "#059669",
-                          }}
-                        >
-                          {formatINR(b.collection)}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 6px",
-                            textAlign: "right",
-                            color: "#dc2626",
-                          }}
-                        >
-                          {formatINR(b.pending_payment)}
-                        </td>
-                        <td style={{ padding: "5px 6px", textAlign: "right" }}>
-                          {formatINR(b.new_payment)}
-                        </td>
-                        <td style={{ padding: "5px 6px", textAlign: "right" }}>
-                          {formatINR(b.re_payment)}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 6px",
-                            textAlign: "right",
-                            color: "#7c3aed",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {formatINR(b.total_collection)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div
-                style={{
-                  borderTop: "1px solid #e2e8f0",
-                  paddingTop: 6,
-                  fontSize: 9,
-                  color: "#94a3b8",
-                  display: "flex",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span>ACTE CRM Accounts Detailed Report</span>
-                <span>Page 2 of {2 + pdfUserChunks.length}</span>
-              </div>
-            </div>
-
-            {/* Pages 3+: All Users Ledger (paginated) */}
-            {pdfUserChunks.map((chunk, chunkIdx) => (
-              <div
-                key={`pdf-users-${chunkIdx}`}
-                className="accounts_pdf_page"
-                style={{
-                  width: 800,
-                  height: 1130,
-                  padding: "32px 36px",
-                  background: "#ffffff",
-                  boxSizing: "border-box",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      borderBottom: "2px solid #0f172a",
-                      paddingBottom: 8,
-                      marginBottom: 14,
-                    }}
-                  >
-                    <h2
-                      style={{
-                        margin: 0,
-                        fontSize: 16,
-                        fontWeight: 800,
-                        color: "#0f172a",
-                      }}
+                  {subtitle && (
+                    <div
+                      style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}
                     >
-                      COUNSELLOR PERFORMANCE LEDGER{" "}
-                      {pdfUserChunks.length > 1
-                        ? `(${chunkIdx + 1}/${pdfUserChunks.length})`
-                        : ""}
-                    </h2>
-                  </div>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      fontSize: 9,
-                    }}
-                  >
-                    <thead>
-                      <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-                        <th style={{ padding: "6px 5px", textAlign: "left" }}>
-                          ID
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "left" }}>
-                          Name
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "left" }}>
-                          Branch
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          Sale Vol.
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          Collection
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          Pending
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          New Pay
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          Re-Pay
-                        </th>
-                        <th style={{ padding: "6px 5px", textAlign: "right" }}>
-                          Total Coll.
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {chunk.map((u, idx) => (
-                        <tr
-                          key={u.id}
-                          style={{
-                            background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                            borderBottom: "1px solid #e2e8f0",
-                          }}
-                        >
-                          <td
-                            style={{
-                              padding: "5px 5px",
-                              fontWeight: 700,
-                              color: "#4f46e5",
-                            }}
-                          >
-                            {u.view_user_id}
-                          </td>
-                          <td style={{ padding: "5px 5px", fontWeight: 600 }}>
-                            {u.user_name}
-                          </td>
-                          <td style={{ padding: "5px 5px", color: "#475569" }}>
-                            {u.branch_name}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 5px",
-                              textAlign: "right",
-                              color: "#4f46e5",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {formatINR(u.sale_volume)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 5px",
-                              textAlign: "right",
-                              color: "#059669",
-                            }}
-                          >
-                            {formatINR(u.collection)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 5px",
-                              textAlign: "right",
-                              color: "#dc2626",
-                            }}
-                          >
-                            {formatINR(u.pending_payment)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 5px", textAlign: "right" }}
-                          >
-                            {formatINR(u.new_payment)}
-                          </td>
-                          <td
-                            style={{ padding: "5px 5px", textAlign: "right" }}
-                          >
-                            {formatINR(u.re_payment)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "5px 5px",
-                              textAlign: "right",
-                              color: "#7c3aed",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {formatINR(u.total_collection)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      {subtitle}
+                    </div>
+                  )}
                 </div>
                 <div
                   style={{
-                    borderTop: "1px solid #e2e8f0",
-                    paddingTop: 6,
-                    fontSize: 9,
-                    color: "#94a3b8",
-                    display: "flex",
-                    justifyContent: "space-between",
+                    textAlign: "right",
+                    fontSize: 9.5,
+                    color: "#475569",
+                    lineHeight: 1.4,
                   }}
                 >
-                  <span>ACTE CRM Accounts Detailed Report</span>
-                  <span>
-                    Page {3 + chunkIdx} of {2 + pdfUserChunks.length}
-                  </span>
+                  <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+                    {pdfDateRange}
+                  </div>
+                  <div>Conv. Fees: {convenienceFeesType}</div>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+            );
+
+            const pdfPages = [];
+
+            // -----------------------------------------------------------------
+            // SECTION 1: KPI Summary & Daily Date-Wise Ledger
+            // -----------------------------------------------------------------
+            const dailyList = parsedData.dailySummary || [];
+            const dailyFirstLimit = 29;
+            const dailyContLimit = 38;
+            const dailyChunks = [];
+            if (dailyList.length <= dailyFirstLimit) {
+              dailyChunks.push(dailyList);
+            } else {
+              dailyChunks.push(dailyList.slice(0, dailyFirstLimit));
+              for (
+                let i = dailyFirstLimit;
+                i < dailyList.length;
+                i += dailyContLimit
+              ) {
+                dailyChunks.push(dailyList.slice(i, i + dailyContLimit));
+              }
+            }
+
+            dailyChunks.forEach((dChunk, dChunkIdx) => {
+              const isFirstDaily = dChunkIdx === 0;
+              const isLastDaily = dChunkIdx === dailyChunks.length - 1;
+              pdfPages.push(
+                <div
+                  key={`pdf-daily-${dChunkIdx}`}
+                  className="accounts_pdf_page"
+                  style={PDF_PAGE_STYLE}
+                >
+                  <div>
+                    {isFirstDaily ? (
+                      <>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            borderBottom: "2px solid #4f46e5",
+                            paddingBottom: 10,
+                            marginBottom: 14,
+                          }}
+                        >
+                          <div>
+                            <h2
+                              style={{
+                                margin: 0,
+                                fontSize: 18,
+                                fontWeight: 800,
+                                color: "#1e1b4b",
+                              }}
+                            >
+                              ACCOUNTS DETAILED REPORT
+                            </h2>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: "#64748b",
+                                marginTop: 2,
+                              }}
+                            >
+                              Date-Wise Financial Audit Ledger
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              textAlign: "right",
+                              fontSize: 10.5,
+                              color: "#475569",
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+                              {pdfDateRange}
+                            </div>
+                            <div>Conv. Fees: {convenienceFeesType}</div>
+                          </div>
+                        </div>
+
+                        {/* 4 KPI Cards */}
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(4, 1fr)",
+                            gap: 8,
+                            marginBottom: 16,
+                          }}
+                        >
+                          {[
+                            {
+                              label: "SALE VOLUME",
+                              val: formatINR(parsedData.totals.sale_volume),
+                              color: "#4f46e5",
+                              bg: "#f5f3ff",
+                            },
+                            {
+                              label: "COLLECTION",
+                              val: formatINR(parsedData.totals.collection),
+                              color: "#059669",
+                              bg: "#ecfdf5",
+                            },
+                            {
+                              label: "PENDING PAYMENT",
+                              val: formatINR(parsedData.totals.pending_payment),
+                              color: "#dc2626",
+                              bg: "#fef2f2",
+                            },
+                            {
+                              label: "TOTAL COLLECTION",
+                              val: formatINR(
+                                parsedData.totals.total_collection,
+                              ),
+                              color: "#059669",
+                              bg: "#ecfdf5",
+                            },
+                          ].map((k) => (
+                            <div
+                              key={k.label}
+                              style={{
+                                background: k.bg,
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                border: "1px solid #e2e8f0",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 8.5,
+                                  fontWeight: 700,
+                                  color: "#475569",
+                                }}
+                              >
+                                {k.label}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: 800,
+                                  color: k.color,
+                                  marginTop: 2,
+                                }}
+                              >
+                                {k.val}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      renderPdfSectionHeader(
+                        `DATE-WISE FINANCIAL AUDIT LEDGER (${dChunkIdx + 1}/${dailyChunks.length})`,
+                        `${dailyList.length} Days Breakdown — Continued`,
+                        "#4f46e5",
+                      )
+                    )}
+
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 9,
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+                          <th style={{ padding: "6px 6px", textAlign: "left" }}>
+                            Date
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Course Fees
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            GST
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Collection
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Pending
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            New Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Re-Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Total Coll.
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dChunk.map((d, idx) => (
+                          <tr
+                            key={d.key}
+                            style={{
+                              background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                              borderBottom: "1px solid #e2e8f0",
+                            }}
+                          >
+                            <td style={{ padding: "5px 6px", fontWeight: 600 }}>
+                              {d.displayDate} ({d.weekday})
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(d.sale_volume)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.course_fees)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.gst_amount)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(d.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(d.pending_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(d.total_collection)}
+                            </td>
+                          </tr>
+                        ))}
+
+                        {isLastDaily && (
+                          <tr
+                            style={{
+                              background: "#f5f3ff",
+                              borderTop: "2px solid #4f46e5",
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              style={{ padding: "5.5px 6px", color: "#1e1b4b" }}
+                            >
+                              GRAND TOTAL
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.course_fees)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.gst_amount)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.pending_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.new_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.total_collection)}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>,
+              );
+            });
+
+            // -----------------------------------------------------------------
+            // SECTION 2: Branch Performance Breakdown (Summary)
+            // -----------------------------------------------------------------
+            const branchList = parsedData.allBranches || [];
+            const branchChunks = chunkArray(branchList, 36);
+            branchChunks.forEach((bChunk, bChunkIdx) => {
+              const isLastBranchChunk = bChunkIdx === branchChunks.length - 1;
+              pdfPages.push(
+                <div
+                  key={`pdf-branch-summary-${bChunkIdx}`}
+                  className="accounts_pdf_page"
+                  style={PDF_PAGE_STYLE}
+                >
+                  <div>
+                    {renderPdfSectionHeader(
+                      `BRANCH PERFORMANCE BREAKDOWN — SUMMARY${
+                        branchChunks.length > 1
+                          ? ` (${bChunkIdx + 1}/${branchChunks.length})`
+                          : ""
+                      }`,
+                      `${branchList.length} Branches Total`,
+                      "#4f46e5",
+                    )}
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 9.5,
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+                          <th style={{ padding: "6px 6px", textAlign: "left" }}>
+                            Branch
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "center" }}
+                          >
+                            Region
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "center" }}
+                          >
+                            Cust
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Collection
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Pending
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            New Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Re-Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Total Coll.
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bChunk.map((b, idx) => (
+                          <tr
+                            key={b.id || idx}
+                            style={{
+                              background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                              borderBottom: "1px solid #e2e8f0",
+                            }}
+                          >
+                            <td style={{ padding: "5px 6px", fontWeight: 700 }}>
+                              {b.name}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {b.region_name}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {b.customer_count}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(b.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(b.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(b.pending_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(b.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(b.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(b.total_collection)}
+                            </td>
+                          </tr>
+                        ))}
+
+                        {isLastBranchChunk && (
+                          <tr
+                            style={{
+                              background: "#f5f3ff",
+                              borderTop: "2px solid #4f46e5",
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              colSpan={2}
+                              style={{ padding: "6px 6px", color: "#1e1b4b" }}
+                            >
+                              GRAND TOTAL ({branchList.length} Branches)
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(parsedData.totals.customer_count)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.pending_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.new_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.total_collection)}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>,
+              );
+            });
+
+            // -----------------------------------------------------------------
+            // SECTION 3: Branch Breakdown — Date-Wise (Horizontal Dates)
+            // -----------------------------------------------------------------
+            const branchDateBlocks = chunkArray(matrixDatesForBranches, 7);
+            const branchDateRowChunks = chunkArray(branchList, 36);
+            branchDateBlocks.forEach((dBlock, dBlockIdx) => {
+              const dRangeLabel =
+                dBlock.length > 0
+                  ? `${dBlock[0].shortDate || dBlock[0].displayDate}${
+                      dBlock.length > 1
+                        ? ` to ${dBlock[dBlock.length - 1].shortDate || dBlock[dBlock.length - 1].displayDate}`
+                        : ""
+                    }`
+                  : "";
+
+              branchDateRowChunks.forEach((bChunk, bChunkIdx) => {
+                const isLastRowChunk =
+                  bChunkIdx === branchDateRowChunks.length - 1;
+                pdfPages.push(
+                  <div
+                    key={`pdf-branch-dw-${dBlockIdx}-${bChunkIdx}`}
+                    className="accounts_pdf_page"
+                    style={PDF_PAGE_STYLE}
+                  >
+                    <div>
+                      {renderPdfSectionHeader(
+                        `BRANCH BREAKDOWN — DATE-WISE (${activeMetricConfig.label.toUpperCase()})${
+                          branchDateBlocks.length > 1
+                            ? ` • Group ${dBlockIdx + 1}/${branchDateBlocks.length}`
+                            : ""
+                        }`,
+                        `Horizontal Date Breakdown (${dRangeLabel})`,
+                        "#4f46e5",
+                      )}
+
+                      <table
+                        style={{
+                          width: "100%",
+                          borderCollapse: "collapse",
+                          fontSize: 8.5,
+                          tableLayout: "fixed",
+                        }}
+                      >
+                        <thead>
+                          <tr
+                            style={{ background: "#4338ca", color: "#ffffff" }}
+                          >
+                            <th
+                              style={{
+                                padding: "5px 5px",
+                                textAlign: "left",
+                                width: "112px",
+                              }}
+                            >
+                              Branch
+                            </th>
+                            <th
+                              style={{
+                                padding: "5px 4px",
+                                textAlign: "center",
+                                width: "60px",
+                              }}
+                            >
+                              Region
+                            </th>
+                            {dBlock.map((d) => (
+                              <th
+                                key={`pdf-bh-${d.key}`}
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: "right",
+                                  width: "66px",
+                                  lineHeight: 1.2,
+                                }}
+                              >
+                                <div>{d.shortDate || d.displayDate}</div>
+                                <div
+                                  style={{
+                                    fontSize: 7.5,
+                                    fontWeight: 500,
+                                    opacity: 0.85,
+                                  }}
+                                >
+                                  {d.weekday}
+                                </div>
+                              </th>
+                            ))}
+                            <th
+                              style={{
+                                padding: "5px 5px",
+                                textAlign: "right",
+                                width: "84px",
+                              }}
+                            >
+                              Total
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bChunk.map((b, idx) => (
+                            <tr
+                              key={`pdf-bdw-${b.id || idx}`}
+                              style={{
+                                background:
+                                  idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                borderBottom: "1px solid #e2e8f0",
+                              }}
+                            >
+                              <td
+                                style={{
+                                  padding: "4.5px 5px",
+                                  fontWeight: 700,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {b.name}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "4.5px 4px",
+                                  textAlign: "center",
+                                  color: "#475569",
+                                }}
+                              >
+                                {b.region_name}
+                              </td>
+                              {dBlock.map((d) => {
+                                const val =
+                                  b.dailyMap?.[d.key]?.[matrixMetric] || 0;
+                                return (
+                                  <td
+                                    key={`pdf-bc-${b.id}-${d.key}`}
+                                    style={{
+                                      padding: "4.5px 4px",
+                                      textAlign: "right",
+                                      color:
+                                        val > 0
+                                          ? activeMetricConfig.color
+                                          : "#94a3b8",
+                                      fontWeight: val > 0 ? 700 : 400,
+                                    }}
+                                  >
+                                    {val > 0 ? formatINR(val) : "–"}
+                                  </td>
+                                );
+                              })}
+                              <td
+                                style={{
+                                  padding: "4.5px 5px",
+                                  textAlign: "right",
+                                  fontWeight: 800,
+                                  color: activeMetricConfig.color,
+                                }}
+                              >
+                                {formatINR(b[matrixMetric] || 0)}
+                              </td>
+                            </tr>
+                          ))}
+
+                          {isLastRowChunk && (
+                            <tr
+                              style={{
+                                background: "#f5f3ff",
+                                borderTop: "2px solid #4f46e5",
+                                fontWeight: 800,
+                              }}
+                            >
+                              <td
+                                colSpan={2}
+                                style={{
+                                  padding: "5.5px 5px",
+                                  color: "#1e1b4b",
+                                }}
+                              >
+                                GRAND TOTAL
+                              </td>
+                              {dBlock.map((d) => {
+                                const sumVal = branchList.reduce(
+                                  (s, br) =>
+                                    s +
+                                    (br.dailyMap?.[d.key]?.[matrixMetric] || 0),
+                                  0,
+                                );
+                                return (
+                                  <td
+                                    key={`pdf-bs-${d.key}`}
+                                    style={{
+                                      padding: "5.5px 4px",
+                                      textAlign: "right",
+                                      color:
+                                        sumVal > 0
+                                          ? activeMetricConfig.color
+                                          : "#94a3b8",
+                                    }}
+                                  >
+                                    {sumVal > 0 ? formatINR(sumVal) : "–"}
+                                  </td>
+                                );
+                              })}
+                              <td
+                                style={{
+                                  padding: "5.5px 5px",
+                                  textAlign: "right",
+                                  color: activeMetricConfig.color,
+                                }}
+                              >
+                                {formatINR(
+                                  branchList.reduce(
+                                    (s, br) => s + (br[matrixMetric] || 0),
+                                    0,
+                                  ),
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>,
+                );
+              });
+            });
+
+            // -----------------------------------------------------------------
+            // SECTION 4: User Performance Ledger — Summary (38 rows/page)
+            // -----------------------------------------------------------------
+            const usersList = parsedData.allUsers || [];
+            const userSummaryChunks = chunkArray(usersList, 38);
+            userSummaryChunks.forEach((chunk, chunkIdx) => {
+              const isLastUserSummary =
+                chunkIdx === userSummaryChunks.length - 1;
+              pdfPages.push(
+                <div
+                  key={`pdf-users-sum-${chunkIdx}`}
+                  className="accounts_pdf_page"
+                  style={PDF_PAGE_STYLE}
+                >
+                  <div>
+                    {renderPdfSectionHeader(
+                      `USER PERFORMANCE LEDGER — SUMMARY ${
+                        userSummaryChunks.length > 1
+                          ? `(${chunkIdx + 1}/${userSummaryChunks.length})`
+                          : ""
+                      }`,
+                      `${usersList.length} Users Consolidated Totals`,
+                      "#0f172a",
+                    )}
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 9,
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                          <th style={{ padding: "6px 5px", textAlign: "left" }}>
+                            ID
+                          </th>
+                          <th style={{ padding: "6px 5px", textAlign: "left" }}>
+                            Name
+                          </th>
+                          <th style={{ padding: "6px 5px", textAlign: "left" }}>
+                            Branch
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Collection
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Pending
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            New Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Re-Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Total Coll.
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {chunk.map((u, idx) => (
+                          <tr
+                            key={u.id || idx}
+                            style={{
+                              background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                              borderBottom: "1px solid #e2e8f0",
+                            }}
+                          >
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                fontWeight: 700,
+                                color: "#4f46e5",
+                              }}
+                            >
+                              {u.view_user_id}
+                            </td>
+                            <td style={{ padding: "4px 5px", fontWeight: 600 }}>
+                              {u.user_name}
+                            </td>
+                            <td
+                              style={{ padding: "4px 5px", color: "#475569" }}
+                            >
+                              {u.branch_name}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(u.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(u.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(u.pending_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "4px 5px", textAlign: "right" }}
+                            >
+                              {formatINR(u.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "4px 5px", textAlign: "right" }}
+                            >
+                              {formatINR(u.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(u.total_collection)}
+                            </td>
+                          </tr>
+                        ))}
+
+                        {isLastUserSummary && (
+                          <tr
+                            style={{
+                              background: "#f5f3ff",
+                              borderTop: "2px solid #4f46e5",
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              colSpan={3}
+                              style={{ padding: "5.5px 5px", color: "#1e1b4b" }}
+                            >
+                              GRAND TOTAL ({usersList.length} Users)
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                                color: "#4f46e5",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.pending_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.new_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.re_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                                color: "#7c3aed",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.total_collection)}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>,
+              );
+            });
+
+            // -----------------------------------------------------------------
+            // SECTION 5: User Ledger — Date-Wise (Horizontal Dates, 38 rows/page)
+            // -----------------------------------------------------------------
+            const userDateBlocks = chunkArray(matrixDatesForCounsellors, 6);
+            const userDateRowChunks = chunkArray(usersList, 38);
+            userDateBlocks.forEach((dBlock, dBlockIdx) => {
+              const dRangeLabel =
+                dBlock.length > 0
+                  ? `${dBlock[0].shortDate || dBlock[0].displayDate}${
+                      dBlock.length > 1
+                        ? ` to ${dBlock[dBlock.length - 1].shortDate || dBlock[dBlock.length - 1].displayDate}`
+                        : ""
+                    }`
+                  : "";
+
+              userDateRowChunks.forEach((uChunk, uChunkIdx) => {
+                const isLastUserDateChunk =
+                  uChunkIdx === userDateRowChunks.length - 1;
+                pdfPages.push(
+                  <div
+                    key={`pdf-users-dw-${dBlockIdx}-${uChunkIdx}`}
+                    className="accounts_pdf_page"
+                    style={PDF_PAGE_STYLE}
+                  >
+                    <div>
+                      {renderPdfSectionHeader(
+                        `USER LEDGER — DATE-WISE (${activeMetricConfig.label.toUpperCase()})${
+                          userDateBlocks.length > 1
+                            ? ` • Group ${dBlockIdx + 1}/${userDateBlocks.length}`
+                            : ""
+                        }${
+                          userDateRowChunks.length > 1
+                            ? ` (${uChunkIdx + 1}/${userDateRowChunks.length})`
+                            : ""
+                        }`,
+                        `Horizontal Date Breakdown (${dRangeLabel})`,
+                        "#0f172a",
+                      )}
+
+                      <table
+                        style={{
+                          width: "100%",
+                          borderCollapse: "collapse",
+                          fontSize: 8.5,
+                          tableLayout: "fixed",
+                        }}
+                      >
+                        <thead>
+                          <tr
+                            style={{ background: "#0f172a", color: "#ffffff" }}
+                          >
+                            <th
+                              style={{
+                                padding: "5px 4px",
+                                textAlign: "left",
+                                width: "58px",
+                              }}
+                            >
+                              ID
+                            </th>
+                            <th
+                              style={{
+                                padding: "5px 4px",
+                                textAlign: "left",
+                                width: "108px",
+                              }}
+                            >
+                              User Name
+                            </th>
+                            <th
+                              style={{
+                                padding: "5px 4px",
+                                textAlign: "left",
+                                width: "76px",
+                              }}
+                            >
+                              Branch
+                            </th>
+                            {dBlock.map((d) => (
+                              <th
+                                key={`pdf-uh-${d.key}`}
+                                style={{
+                                  padding: "4px 3px",
+                                  textAlign: "right",
+                                  width: "68px",
+                                  lineHeight: 1.2,
+                                }}
+                              >
+                                <div>{d.shortDate || d.displayDate}</div>
+                                <div
+                                  style={{
+                                    fontSize: 7.5,
+                                    fontWeight: 500,
+                                    opacity: 0.85,
+                                  }}
+                                >
+                                  {d.weekday}
+                                </div>
+                              </th>
+                            ))}
+                            <th
+                              style={{
+                                padding: "5px 4px",
+                                textAlign: "right",
+                                width: "78px",
+                              }}
+                            >
+                              Total
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {uChunk.map((u, idx) => (
+                            <tr
+                              key={`pdf-udw-${u.id || idx}`}
+                              style={{
+                                background:
+                                  idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                borderBottom: "1px solid #e2e8f0",
+                              }}
+                            >
+                              <td
+                                style={{
+                                  padding: "4px 4px",
+                                  fontWeight: 700,
+                                  color: "#4f46e5",
+                                }}
+                              >
+                                {u.view_user_id}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "4px 4px",
+                                  fontWeight: 600,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {u.user_name}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "4px 4px",
+                                  color: "#475569",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {u.branch_name}
+                              </td>
+                              {dBlock.map((d) => {
+                                const val =
+                                  u.dailyMap?.[d.key]?.[matrixMetric] || 0;
+                                return (
+                                  <td
+                                    key={`pdf-uc-${u.id}-${d.key}`}
+                                    style={{
+                                      padding: "4px 3px",
+                                      textAlign: "right",
+                                      color:
+                                        val > 0
+                                          ? activeMetricConfig.color
+                                          : "#94a3b8",
+                                      fontWeight: val > 0 ? 700 : 400,
+                                    }}
+                                  >
+                                    {val > 0 ? formatINR(val) : "–"}
+                                  </td>
+                                );
+                              })}
+                              <td
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: "right",
+                                  fontWeight: 800,
+                                  color: activeMetricConfig.color,
+                                }}
+                              >
+                                {formatINR(u[matrixMetric] || 0)}
+                              </td>
+                            </tr>
+                          ))}
+
+                          {isLastUserDateChunk && (
+                            <tr
+                              style={{
+                                background: "#f5f3ff",
+                                borderTop: "2px solid #4f46e5",
+                                fontWeight: 800,
+                              }}
+                            >
+                              <td
+                                colSpan={3}
+                                style={{
+                                  padding: "5px 4px",
+                                  color: "#1e1b4b",
+                                }}
+                              >
+                                GRAND TOTAL
+                              </td>
+                              {dBlock.map((d) => {
+                                const sumVal = usersList.reduce(
+                                  (s, usr) =>
+                                    s +
+                                    (usr.dailyMap?.[d.key]?.[matrixMetric] ||
+                                      0),
+                                  0,
+                                );
+                                return (
+                                  <td
+                                    key={`pdf-us-${d.key}`}
+                                    style={{
+                                      padding: "5px 3px",
+                                      textAlign: "right",
+                                      color:
+                                        sumVal > 0
+                                          ? activeMetricConfig.color
+                                          : "#94a3b8",
+                                    }}
+                                  >
+                                    {sumVal > 0 ? formatINR(sumVal) : "–"}
+                                  </td>
+                                );
+                              })}
+                              <td
+                                style={{
+                                  padding: "5px 4px",
+                                  textAlign: "right",
+                                  color: activeMetricConfig.color,
+                                }}
+                              >
+                                {formatINR(
+                                  usersList.reduce(
+                                    (s, usr) => s + (usr[matrixMetric] || 0),
+                                    0,
+                                  ),
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>,
+                );
+              });
+            });
+
+            const totalPdfPages = pdfPages.length;
+            return (
+              <div ref={pdfTemplateRef}>
+                {pdfPages.map((pageEl, pIdx) =>
+                  React.cloneElement(pageEl, {
+                    children: (
+                      <>
+                        {pageEl.props.children}
+                        <div
+                          style={{
+                            borderTop: "1px solid #e2e8f0",
+                            paddingTop: 6,
+                            fontSize: 9,
+                            color: "#94a3b8",
+                            display: "flex",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <span>ACTE CRM Accounts Detailed Report</span>
+                          <span>
+                            Page {pIdx + 1} of {totalPdfPages}
+                          </span>
+                        </div>
+                      </>
+                    ),
+                  }),
+                )}
+              </div>
+            );
+          })()}
       </div>
     </div>
   );
