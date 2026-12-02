@@ -477,6 +477,7 @@ function BranchExpandedPanel({ branch }) {
           sticky={false}
           tableLayout="auto"
           dataSource={usersData}
+          width={600}
           pagination={{ pageSize: 10, size: "small" }}
           columns={[
             {
@@ -2168,7 +2169,7 @@ export default function AccountsDetailsReport({
         title: "Date",
         dataIndex: "displayDate",
         key: "date",
-        width: 155,
+        width: 150,
         fixed: "left",
         render: (text, r) => (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2192,7 +2193,7 @@ export default function AccountsDetailsReport({
         title: "Sale Volume",
         dataIndex: "sale_volume",
         key: "sale_volume",
-        width: 140,
+        width: 120,
         align: "right",
         sorter: (a, b) => a.sale_volume - b.sale_volume,
         render: (val, r) => (
@@ -2212,7 +2213,7 @@ export default function AccountsDetailsReport({
         title: "Collection",
         dataIndex: "collection",
         key: "collection",
-        width: 135,
+        width: 120,
         align: "right",
         sorter: (a, b) => a.collection - b.collection,
         render: (val) => (
@@ -2225,7 +2226,7 @@ export default function AccountsDetailsReport({
         title: "Pending Payment",
         dataIndex: "pending_payment",
         key: "pending_payment",
-        width: 175,
+        width: 150,
         align: "right",
         sorter: (a, b) => a.pending_payment - b.pending_payment,
         render: (val) => (
@@ -2243,7 +2244,7 @@ export default function AccountsDetailsReport({
         title: "New Payment",
         dataIndex: "new_payment",
         key: "new_payment",
-        width: 135,
+        width: 130,
         align: "right",
         sorter: (a, b) => a.new_payment - b.new_payment,
         render: (val) => (
@@ -2256,7 +2257,7 @@ export default function AccountsDetailsReport({
         title: "Re-Payment",
         dataIndex: "re_payment",
         key: "re_payment",
-        width: 135,
+        width: 130,
         align: "right",
         sorter: (a, b) => a.re_payment - b.re_payment,
         render: (val) => (
@@ -2269,7 +2270,7 @@ export default function AccountsDetailsReport({
         title: "Total Collection",
         dataIndex: "total_collection",
         key: "total_collection",
-        width: 168,
+        width: 160,
         align: "right",
         sorter: (a, b) => a.total_collection - b.total_collection,
         render: (val) => (
@@ -2281,7 +2282,7 @@ export default function AccountsDetailsReport({
       {
         title: "Verification",
         key: "verification",
-        width: 185,
+        width: 170,
         align: "center",
         render: (_, r) => (
           <div
@@ -2336,7 +2337,7 @@ export default function AccountsDetailsReport({
         title: "Branch",
         dataIndex: "name",
         key: "name",
-        width: 165,
+        width: 140,
         render: (text) => (
           <span style={{ fontWeight: 600, color: "#0f172a" }}>{text}</span>
         ),
@@ -2345,14 +2346,14 @@ export default function AccountsDetailsReport({
         title: "Region",
         dataIndex: "region_name",
         key: "region",
-        width: 115,
+        width: 100,
         render: (text) => renderRegionTag(text),
       },
       {
         title: "Sale Volume",
         dataIndex: "sale_volume",
         key: "sale_volume",
-        width: 135,
+        width: 120,
         align: "right",
         sorter: (a, b) => a.sale_volume - b.sale_volume,
         render: (val) => (
@@ -2391,7 +2392,7 @@ export default function AccountsDetailsReport({
         title: "Pending Payment",
         dataIndex: "pending_payment",
         key: "pending_payment",
-        width: 175,
+        width: 150,
         align: "right",
         sorter: (a, b) => a.pending_payment - b.pending_payment,
         render: (val) => (
@@ -2409,7 +2410,7 @@ export default function AccountsDetailsReport({
         title: "New Payment",
         dataIndex: "new_payment",
         key: "new_payment",
-        width: 135,
+        width: 130,
         align: "right",
         sorter: (a, b) => a.new_payment - b.new_payment,
         render: (val) => (
@@ -2422,7 +2423,7 @@ export default function AccountsDetailsReport({
         title: "Re-Payment",
         dataIndex: "re_payment",
         key: "re_payment",
-        width: 135,
+        width: 130,
         align: "right",
         sorter: (a, b) => a.re_payment - b.re_payment,
         render: (val) => (
@@ -2435,7 +2436,7 @@ export default function AccountsDetailsReport({
         title: "Total Collection",
         dataIndex: "total_collection",
         key: "total_collection",
-        width: 168,
+        width: 160,
         align: "right",
         fixed: "right",
         sorter: (a, b) => a.total_collection - b.total_collection,

@@ -2664,6 +2664,18 @@ export const getAdmissionsReportsCounts = async (payload) => {
   }
 };
 
+export const getAdmissionsDetailsReportsCounts = async (payload) => {
+  try {
+    const response = await api.post(
+      `/api/getAdmissionsDetailsReportsCounts`,
+      payload,
+    );
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const getCustomersReportsCounts = async (payload) => {
   try {
     const response = await api.post(`/api/getCustomersReportsCounts`, payload);

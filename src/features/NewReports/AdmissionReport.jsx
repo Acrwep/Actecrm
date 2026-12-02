@@ -23,7 +23,9 @@ import {
   FiTable,
   FiChevronDown,
   FiChevronUp,
+  FiBarChart2,
 } from "react-icons/fi";
+import AdmissionDetailsReport from "./AdmissionDetailsReport";
 import { TbTargetArrow } from "react-icons/tb";
 import {
   HiOutlineAcademicCap,
@@ -480,6 +482,7 @@ export default function AdmissionReport({
   const [selectedModeOfTraining, setSelectedModeOfTraining] = useState(null);
 
   // Loading, refresh, and export states
+  const [activeTab, setActiveTab] = useState("summary"); // "summary" | "detailed"
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -583,13 +586,20 @@ export default function AdmissionReport({
       setCounselorUsers(activeCounselors);
       console.log("admission sale users", activeCounselors);
 
+      const resolvedUsers =
+        overrides.user_ids !== undefined
+          ? overrides.user_ids.length >= 1
+            ? overrides.user_ids
+            : activeCounselors.map((su) => su.user_id)
+          : activeCounselors.map((su) => su.user_id);
+
       getAdmissionReportsData(
         startDate,
         endDate,
         modeOfClass,
         regionId,
         branchId,
-        activeCounselors.map((su) => su.user_id),
+        resolvedUsers,
       );
     } catch (error) {
       console.log("get counselor users error", error);
@@ -600,9 +610,58 @@ export default function AdmissionReport({
         modeOfClass,
         regionId,
         branchId,
-        [],
+        overrides.user_ids || [],
       );
     }
+  };
+
+  const handleSwitchTab = (nextTab, updatedFilters = null) => {
+    if (nextTab === "summary" && updatedFilters) {
+      const nextDates =
+        Array.isArray(updatedFilters.selectedDates) &&
+        updatedFilters.selectedDates.length === 2
+          ? updatedFilters.selectedDates
+          : selectedDates;
+      const nextMode =
+        updatedFilters.selectedModeOfTraining !== undefined
+          ? updatedFilters.selectedModeOfTraining
+          : selectedModeOfTraining;
+      const nextReg =
+        updatedFilters.selectedRegionId !== undefined
+          ? updatedFilters.selectedRegionId
+          : selectedRegionId;
+      const nextBranch =
+        updatedFilters.selectedBranchId !== undefined
+          ? updatedFilters.selectedBranchId
+          : selectedBranchId;
+      const nextUsers = Array.isArray(updatedFilters.selectedUserId)
+        ? updatedFilters.selectedUserId
+        : [];
+
+      setSelectedDates(nextDates);
+      setSelectedModeOfTraining(nextMode);
+      setSelectedRegionId(nextReg);
+      setSelectedBranchId(nextBranch);
+      selectedUserIdRef.current = nextUsers;
+      prevSelectedUserIdRef.current = JSON.stringify(nextUsers);
+      setSelectedUserId(nextUsers);
+
+      if (nextReg) {
+        getBranchesData(nextReg);
+      } else {
+        setFilterBranchOptions([]);
+      }
+
+      fetchCounselorUsersData({
+        startDate: nextDates?.[0],
+        endDate: nextDates?.[1],
+        mode_of_training: nextMode,
+        regionId: nextReg,
+        branchId: nextBranch,
+        user_ids: nextUsers,
+      });
+    }
+    setActiveTab(nextTab);
   };
 
   const fetchAdmissionData = (overrides = {}) => {
@@ -1420,12 +1479,27 @@ export default function AdmissionReport({
     },
   ];
 
+  if (activeTab === "detailed") {
+    return (
+      <AdmissionDetailsReport
+        onBack={onBack}
+        onSwitchTab={handleSwitchTab}
+        summaryStartAndEndDate={selectedDates}
+        roleIds={roleIds}
+        initialModeOfTraining={selectedModeOfTraining}
+        initialRegionId={selectedRegionId}
+        initialBranchId={selectedBranchId}
+        initialSelectedUsers={selectedUserId}
+      />
+    );
+  }
+
   return (
     <div className="presales_report_wrapper">
       {/* ====================================================================
           1. Header & Controls (Matching Pre-Sales Report standard)
           ==================================================================== */}
-      <div className="presales_header_card">
+      <div className="presales_header_card" style={{ marginBottom: 14 }}>
         <div className="presales_header_left">
           {onBack && (
             <Tooltip placement="top" title="Back to Summary">
@@ -1489,6 +1563,28 @@ export default function AdmissionReport({
             </Button>
           </Tooltip>
         </div>
+      </div>
+
+      {/* ====================================================================
+          Admissions Top-Level Tabs: Summary | Detailed
+          ==================================================================== */}
+      <div className="accounts_main_tabs_bar">
+        <button
+          type="button"
+          className="accounts_main_tab_btn active"
+          onClick={() => setActiveTab("summary")}
+        >
+          <FiBarChart2 size={15} />
+          <span>Summary</span>
+        </button>
+        <button
+          type="button"
+          className="accounts_main_tab_btn"
+          onClick={() => setActiveTab("detailed")}
+        >
+          <FiFileText size={15} />
+          <span>Detailed</span>
+        </button>
       </div>
 
       {/* ====================================================================
