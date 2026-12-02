@@ -2682,6 +2682,15 @@ export const getAccountsReportsCounts = async (payload) => {
   }
 };
 
+export const getAccountsDetailsReports = async (payload) => {
+  try {
+    const response = await api.post(`/api/getAccountsDetailsReports`, payload);
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const getTrainerReportsCounts = async (payload) => {
   try {
     const response = await api.post(

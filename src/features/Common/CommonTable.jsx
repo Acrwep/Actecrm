@@ -26,6 +26,12 @@ const CommonTable = ({
   getCheckboxProps,
   rowKey,
   disableLocalPagination,
+  expandable,
+  tableLayout = "fixed",
+  pagination,
+  showTotal,
+  pageSizeOptions,
+  floatingScrollOnPageScroll = false,
 }) => {
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -33,10 +39,11 @@ const CommonTable = ({
   const tableWrapperRef = useRef(null);
   const customScrollRef = useRef(null);
   const bottomBoundaryRef = useRef(null);
-  
+
   const [scrollWidth, setScrollWidth] = useState(0);
   const [clientWidth, setClientWidth] = useState(0);
   const [isBottomVisible, setIsBottomVisible] = useState(false);
+  const [hasPageScrolled, setHasPageScrolled] = useState(false);
 
   // Measure scroll widths
   useEffect(() => {
@@ -145,11 +152,11 @@ const CommonTable = ({
       ([entry]) => {
         setIsBottomVisible(entry.isIntersecting);
       },
-      { 
+      {
         root: null, // viewport
         rootMargin: "0px 0px 100px 0px", // Trigger slightly before the bottom comes into view to compensate for pagination height
-        threshold: 0 
-      }
+        threshold: 0,
+      },
     );
 
     if (bottomBoundaryRef.current) {
@@ -161,7 +168,20 @@ const CommonTable = ({
     };
   }, []);
 
-  const showCustomScroll = scrollWidth > clientWidth + 2 && !isBottomVisible;
+  useEffect(() => {
+    if (!floatingScrollOnPageScroll) return undefined;
+    const onScroll = () => {
+      setHasPageScrolled(window.scrollY > 20);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [floatingScrollOnPageScroll]);
+
+  const showCustomScroll =
+    scrollWidth > clientWidth + 2 &&
+    !isBottomVisible &&
+    (!floatingScrollOnPageScroll || hasPageScrolled);
 
   // Pagination logic (unchanged)
   useEffect(() => {
@@ -270,7 +290,8 @@ const CommonTable = ({
     pageSize: limit || 10,
     showSizeChanger: true,
     total: totalPageNumber || 0,
-    pageSizeOptions: ["10", "20", "50", "100"],
+    pageSizeOptions: pageSizeOptions || ["10", "20", "50", "100"],
+    showTotal: showTotal,
     position: ["bottomRight"],
     showLessItems: true,
     itemRender: (page, type, originalElement) => {
@@ -310,9 +331,15 @@ const CommonTable = ({
         columns={columns}
         dataSource={dataSource}
         scroll={scroll}
-        pagination={disableLocalPagination ? false : paginationConfig}
+        pagination={
+          disableLocalPagination
+            ? false
+            : pagination !== undefined
+              ? pagination
+              : paginationConfig
+        }
         onChange={handleTableChange}
-        tableLayout="fixed"
+        tableLayout={tableLayout}
         bordered={bordered === "true"}
         loading={loading}
         size={size}
@@ -320,14 +347,20 @@ const CommonTable = ({
         rowClassName={rowClassName}
         sticky={sticky}
         summary={summary}
-        rowKey={rowKey || ((record) => record.id || record.row_num || record.question_id)}
+        expandable={expandable}
+        rowKey={
+          rowKey ||
+          ((record) => record.id || record.row_num || record.question_id)
+        }
       />
-      
+
       {/* We place a transparent boundary element right after the table to detect when the bottom of the table is visible */}
       <div ref={bottomBoundaryRef} style={{ height: "1px", width: "100%" }} />
-      
+
       {disableLocalPagination && (totalPageNumber || 0) > 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+        <div
+          style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}
+        >
           <Pagination
             {...paginationConfig}
             onChange={(page, pageSize) => {

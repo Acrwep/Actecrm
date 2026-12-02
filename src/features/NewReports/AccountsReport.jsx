@@ -33,7 +33,9 @@ import {
   FiAlertCircle,
   FiAlertOctagon,
   FiCheckCircle,
+  FiBarChart2,
 } from "react-icons/fi";
+import AccountsDetailsReport from "./AccountsDetailsReport";
 import { FaRupeeSign } from "react-icons/fa";
 import { LuIndianRupee, LuRefreshCw } from "react-icons/lu";
 import {
@@ -1001,7 +1003,7 @@ function AccountsRegionalSection({
 // ---------------------------------------------------------------------------
 // Dedicated High-Resolution Multi-Page PDF Export Template
 // Strictly isolated from on-screen UI: rendered off-screen for html2canvas
-// High-readability tabular PDF format without cards (100% Tabular & Paginated)
+// Matches AccountsDetailsReport PDF design: 800x1130 A4 pages & clean tables
 // ---------------------------------------------------------------------------
 function AccountsPdfExportTemplate({
   reportData,
@@ -1015,55 +1017,98 @@ function AccountsPdfExportTemplate({
   ACCOUNTS_SECTIONS_CONFIG = [],
   buildRegionalCardsData,
 }) {
-  const dateRangeText = selectedDates?.[0]
-    ? `${moment(selectedDates[0]).format("DD/MM/YYYY")} to ${moment(selectedDates[1]).format("DD/MM/YYYY")}`
-    : "Current Period";
+  const formatPdfINR = (val) => {
+    const num = Math.round(Number(val) || 0);
+    return `₹${num.toLocaleString("en-IN")}`;
+  };
 
-  let filterBadgeText = "All Regions & Hub";
+  const formatPdfCount = (val) => {
+    const num = Math.round(Number(val) || 0);
+    return num.toLocaleString("en-IN");
+  };
+
+  const splitUserLabel = (rawName, rawId) => {
+    const text = String(rawName || "").trim();
+    const sepIdx = text.indexOf(" - ");
+    if (sepIdx > 0) {
+      return {
+        code: text.slice(0, sepIdx).trim(),
+        name: text.slice(sepIdx + 3).trim(),
+      };
+    }
+    return {
+      code: rawId && String(rawId) !== text ? String(rawId) : "-",
+      name: text || "-",
+    };
+  };
+
+  const dateStartStr = selectedDates?.[0]
+    ? moment(selectedDates[0]).format("DD MMM YYYY")
+    : "";
+  const dateEndStr = selectedDates?.[1]
+    ? moment(selectedDates[1]).format("DD MMM YYYY")
+    : "";
+  const dateRangeDisplay =
+    dateStartStr && dateEndStr
+      ? `${dateStartStr} - ${dateEndStr}`
+      : "Current Period";
+
+  const stripDivNum = (title) =>
+    String(title || "")
+      .replace(/^\s*\d+\.\s*/, "")
+      .trim();
+
+  const isSelectedRegHub =
+    selectedRegionId == 3 || String(selectedRegionId).toLowerCase() === "hub";
+  const isBranchMode = Boolean(selectedRegionId && !isSelectedRegHub);
+
+  let selectedRegionName = "";
+  let selectedBranchName = "";
   if (selectedRegionId) {
     const regObj = regionOptions.find(
       (r) =>
         String(r.value || r.region_id || r.id) === String(selectedRegionId),
     );
-    const regLabel =
+    selectedRegionName =
       regObj?.label ||
       regObj?.region ||
       (selectedRegionId == 3 ? "Hub" : `Region ${selectedRegionId}`);
-    if (selectedBranchId) {
-      const brObj = filterBranchOptions.find(
-        (b) =>
-          String(b.value || b.branch_id || b.id) === String(selectedBranchId),
-      );
-      const brLabel =
-        brObj?.label || brObj?.branch_name || `Branch ${selectedBranchId}`;
-      filterBadgeText = `${regLabel} › ${brLabel}`;
-    } else {
-      filterBadgeText = `Region: ${regLabel}`;
-    }
+  }
+  if (selectedBranchId) {
+    const brObj = filterBranchOptions.find(
+      (b) =>
+        String(b.value || b.branch_id || b.id) === String(selectedBranchId),
+    );
+    selectedBranchName =
+      brObj?.label || brObj?.branch_name || `Branch ${selectedBranchId}`;
   }
 
-  // Pre-generate cards for all 6 sections (matching screen logic)
-  const sectionsData = ACCOUNTS_SECTIONS_CONFIG.map((sec) => {
-    const isSelectedRegHub =
-      selectedRegionId == 3 ||
-      String(selectedRegionId).toLowerCase() === "hub";
-    const sectionTitle =
-      selectedBranchId && !isSelectedRegHub
-        ? `${sec.title} Summary`
-        : selectedRegionId
-          ? isSelectedRegHub
-            ? `${sec.title} Summary & Regional Distribution`
-            : `Branch-Wise ${sec.title} Summary`
-          : `${sec.title} Summary & Regional Distribution`;
-    const badgeText =
-      selectedBranchId && !isSelectedRegHub
-        ? "Region & Branch Divisions"
-        : selectedRegionId
-          ? isSelectedRegHub
-            ? "Overall & Regional Divisions"
-            : "Overall & Branch Divisions"
-          : "Overall & Regional Divisions";
+  let filterBadgeText = "All Regions & Hub";
+  if (selectedRegionName && selectedBranchName) {
+    filterBadgeText = `Region: ${selectedRegionName} | Branch: ${selectedBranchName}`;
+  } else if (selectedRegionName) {
+    filterBadgeText = `Region: ${selectedRegionName}`;
+  }
 
+  const formatDivisionHeading = (rawTitle, cardId = "") => {
+    const clean = stripDivNum(rawTitle);
+    const isBranchCard = String(cardId || "").startsWith("branch-");
+    if (isBranchCard && selectedRegionName) {
+      return `${selectedRegionName.toUpperCase()} — ${clean}`;
+    }
+    return clean;
+  };
+
+  // Build data for all 6 metric sections using existing screen builders
+  const sectionsData = ACCOUNTS_SECTIONS_CONFIG.map((sec) => {
+    const sectionTitle =
+      selectedBranchName && selectedRegionName && !isSelectedRegHub
+        ? `${sec.title} Summary — ${selectedRegionName} | ${selectedBranchName}`
+        : selectedRegionName
+          ? isSelectedRegHub
+            ? `${sec.title} Summary — ${selectedRegionName}`
+            : `Branch-Wise ${sec.title} Summary — ${selectedRegionName}`
+          : `${sec.title} Summary & Regional Distribution`;
     const cards = buildRegionalCardsData(
       sec.metricKey,
       sec.totalAmount,
@@ -1073,7 +1118,6 @@ function AccountsPdfExportTemplate({
     return {
       ...sec,
       sectionTitle,
-      badgeText,
       cards,
     };
   });
@@ -1089,27 +1133,60 @@ function AccountsPdfExportTemplate({
     return "Branch";
   };
 
+  const userBranchMap = {};
+  (sectionsData[0]?.cards || []).forEach((c) => {
+    if (String(c.id || "").startsWith("branch-")) {
+      const bName = stripDivNum(c.title);
+      (c.users || []).forEach((u) => {
+        const key = u.id || u.name;
+        if (key && !userBranchMap[key]) {
+          userBranchMap[key] = bName;
+        }
+      });
+    }
+  });
+  const hasBranchBreakdown = Object.keys(userBranchMap).length > 0;
+
   const masterUsersMap = {};
   sectionsData.forEach((sec) => {
     const mKey = sec.metricKey;
-    const overallCard =
-      sec.cards?.find((c) => c.id.startsWith("overall")) || sec.cards?.[0];
-    (overallCard?.users || []).forEach((u) => {
-      const key = u.id || u.name;
-      if (!masterUsersMap[key]) {
-        masterUsersMap[key] = {
-          id: key,
-          name: u.name,
-          regionName: getRegionName(u.name, u.id),
-          sale_volume: 0,
-          collection: 0,
-          pending_payment: 0,
-          new_payment: 0,
-          re_payment: 0,
-          total_collection: 0,
-        };
-      }
-      masterUsersMap[key][mKey] = Math.round(Number(u.count || 0));
+    const cards = sec.cards || [];
+    const branchCards = cards.filter((c) =>
+      String(c.id || "").startsWith("branch-"),
+    );
+    const regionCards = cards.filter((c) =>
+      String(c.id || "").startsWith("region-"),
+    );
+    const sourceCards =
+      branchCards.length > 0
+        ? branchCards
+        : regionCards.length > 0
+          ? regionCards
+          : [cards.find((c) => c.id?.startsWith("overall")) || cards[0]].filter(
+              Boolean,
+            );
+
+    sourceCards.forEach((srcCard) => {
+      (srcCard?.users || []).forEach((u) => {
+        const key = u.id || u.name;
+        if (!masterUsersMap[key]) {
+          const parsed = splitUserLabel(u.name, u.id);
+          masterUsersMap[key] = {
+            id: key,
+            view_user_id: parsed.code,
+            user_name: parsed.name,
+            rawName: u.name,
+            regionName: userBranchMap[key] || getRegionName(u.name, u.id),
+            sale_volume: 0,
+            collection: 0,
+            pending_payment: 0,
+            new_payment: 0,
+            re_payment: 0,
+            total_collection: 0,
+          };
+        }
+        masterUsersMap[key][mKey] += Math.round(Number(u.count || 0));
+      });
     });
   });
 
@@ -1118,15 +1195,6 @@ function AccountsPdfExportTemplate({
       (b.total_collection || b.sale_volume || 0) -
       (a.total_collection || a.sale_volume || 0),
   );
-
-  const MASTER_USERS_PER_PAGE = 35;
-  const masterPageChunks = [];
-  for (let i = 0; i < masterUsersList.length; i += MASTER_USERS_PER_PAGE) {
-    masterPageChunks.push(masterUsersList.slice(i, i + MASTER_USERS_PER_PAGE));
-  }
-  if (masterPageChunks.length === 0) {
-    masterPageChunks.push([]);
-  }
 
   const totalSaleVolume = masterUsersList.reduce(
     (sum, u) => sum + (u.sale_volume || 0),
@@ -1153,1325 +1221,1605 @@ function AccountsPdfExportTemplate({
     0,
   );
 
-  const totalPages = 6 + masterPageChunks.length;
+  // Build division-level consolidated cross-metric overview from sectionsData
+  const divisionOverviewRows = [];
+  const baseCards = sectionsData[0]?.cards || [];
+  baseCards.forEach((baseCard, cIdx) => {
+    const getMetricVal = (secIdx) => {
+      const targetCards = sectionsData[secIdx]?.cards || [];
+      const found =
+        targetCards.find((c) => c.id === baseCard.id) || targetCards[cIdx];
+      return Math.round(Number(found?.totalAmount || 0));
+    };
+    divisionOverviewRows.push({
+      key: baseCard.id || `div-${cIdx}`,
+      title: stripDivNum(baseCard.title),
+      isOverall:
+        baseCard.id?.startsWith("overall") ||
+        (Boolean(selectedBranchId) && baseCard.id?.startsWith("region-")),
+      customers: baseCard.customerCount || 0,
+      sale_volume: getMetricVal(0),
+      collection: getMetricVal(1),
+      pending_payment: getMetricVal(2),
+      new_payment: getMetricVal(3),
+      re_payment: getMetricVal(4),
+      total_collection: getMetricVal(5),
+    });
+  });
 
   const PAGE_STYLE = {
-    width: "1120px",
-    height: "1584px",
-    minHeight: "1584px",
-    maxHeight: "1584px",
-    overflow: "hidden",
-    padding: "26px 32px",
-    boxSizing: "border-box",
+    width: 800,
+    height: 1130,
+    padding: "32px 36px",
     background: "#ffffff",
+    boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
     justifyContent: "space-between",
     fontFamily:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-    color: "#1e293b",
+      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    color: "#0f172a",
   };
 
-  const renderPdfHeader = (subtitle, pageNumber) => (
+  const renderPageHeader = (
+    title,
+    subtitle = null,
+    accentColor = "#4f46e5",
+  ) => (
     <div
       style={{
         display: "flex",
         justifyContent: "space-between",
-        alignItems: "flex-start",
-        paddingBottom: "10px",
-        borderBottom: "2px solid #7c3aed",
-        marginBottom: "14px",
+        alignItems: "flex-end",
+        borderBottom: `2px solid ${accentColor}`,
+        paddingBottom: 8,
+        marginBottom: 14,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-        <div
+      <div>
+        <h2
           style={{
-            width: "36px",
-            height: "36px",
-            borderRadius: "8px",
-            background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "#ffffff",
-            fontSize: "18px",
-            fontWeight: "bold",
+            margin: 0,
+            fontSize: 16,
+            fontWeight: 800,
+            color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
           }}
         >
-          ₹
-        </div>
-        <div>
-          <div
-            style={{
-              fontSize: "17px",
-              fontWeight: "800",
-              color: "#0f172a",
-              letterSpacing: "-0.2px",
-            }}
-          >
-            ACTE CRM — Accounts Financial Report
-          </div>
-          <div
-            style={{
-              fontSize: "11px",
-              color: "#64748b",
-              marginTop: "1px",
-              fontWeight: "600",
-            }}
-          >
+          {title}
+        </h2>
+        {subtitle && (
+          <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
             {subtitle}
           </div>
-        </div>
+        )}
       </div>
-
       <div
         style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "flex-end",
-          gap: "4px",
+          textAlign: "right",
+          fontSize: 9.5,
+          color: "#475569",
+          lineHeight: 1.4,
         }}
       >
-        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-          <span
-            style={{
-              fontSize: "10px",
-              background: "#f1f5f9",
-              padding: "2px 8px",
-              borderRadius: "5px",
-              color: "#334155",
-              fontWeight: "600",
-            }}
-          >
-            Filter by Date: {dateRangeText}
-          </span>
-          <span
-            style={{
-              fontSize: "10px",
-              background:
-                convenienceFeesType === "Yes" ? "#ecfdf5" : "#fff1f2",
-              color: convenienceFeesType === "Yes" ? "#059669" : "#e11d48",
-              padding: "2px 8px",
-              borderRadius: "5px",
-              fontWeight: "600",
-            }}
-          >
-            {convenienceFeesType === "Yes"
-              ? "Include Conv.Fees"
-              : "Exclude Conv.Fees"}
-          </span>
-          <span
-            style={{
-              fontSize: "10px",
-              background: "#ede9fe",
-              color: "#6d28d9",
-              padding: "2px 8px",
-              borderRadius: "5px",
-              fontWeight: "600",
-            }}
-          >
-            {filterBadgeText}
-          </span>
+        <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+          {dateRangeDisplay}
         </div>
-        <div style={{ fontSize: "9.5px", color: "#94a3b8" }}>
-          Generated: {moment().format("DD MMM YYYY, hh:mm A")} • Page {pageNumber} of {totalPages}
+        <div>
+          Conv. Fees: {convenienceFeesType} • {filterBadgeText}
         </div>
       </div>
     </div>
   );
 
-  const renderPdfFooter = (pageNumber) => (
+  const renderPageFooter = (pageNum, totalPages) => (
     <div
       style={{
+        borderTop: "1px solid #e2e8f0",
+        paddingTop: 6,
+        fontSize: 9,
+        color: "#94a3b8",
         display: "flex",
         justifyContent: "space-between",
-        alignItems: "center",
-        paddingTop: "8px",
-        borderTop: "1px solid #e2e8f0",
-        marginTop: "auto",
-        fontSize: "9.5px",
-        color: "#94a3b8",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-        <span
-          style={{
-            display: "inline-block",
-            width: "6px",
-            height: "6px",
-            borderRadius: "50%",
-            background: "#10b981",
-          }}
-        />
-        <span>
-          ACTE CRM Financial Intelligence System • Confidential — For Internal Management Use Only
-        </span>
-      </div>
-      <div style={{ fontWeight: "700", color: "#64748b" }}>
-        Page {pageNumber} of {totalPages}
-      </div>
+      <span>ACTE CRM Accounts Summary Report</span>
+      <span>
+        Page {pageNum} of {totalPages}
+      </span>
     </div>
   );
 
-  const renderSectionPage = (sec, pageNum, extraContent = null) => {
+  // Collect every page in order so page numbering (Page X of Y) is exact
+  const pagesList = [];
+
+  // ---------------------------------------------------------------------------
+  // PAGE 1: Executive Overview (4 KPI Cards + 6-Metric Summary + Regional Totals)
+  // ---------------------------------------------------------------------------
+  pagesList.push(
+    <div key="pdf-overview" className="accounts-pdf-page" style={PAGE_STYLE}>
+      <div>
+        {/* Main Header (exact Page 1 style of AccountsDetailsReport) */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            borderBottom: "2px solid #4f46e5",
+            paddingBottom: 10,
+            marginBottom: 14,
+          }}
+        >
+          <div>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: 18,
+                fontWeight: 800,
+                color: "#1e1b4b",
+              }}
+            >
+              ACCOUNTS SUMMARY REPORT
+            </h2>
+            <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+              Executive Financial Performance & Regional Summary
+            </div>
+          </div>
+          <div
+            style={{
+              textAlign: "right",
+              fontSize: 10.5,
+              color: "#475569",
+            }}
+          >
+            <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+              {dateRangeDisplay}
+            </div>
+            <div>
+              Conv. Fees: {convenienceFeesType} • {filterBadgeText}
+            </div>
+          </div>
+        </div>
+
+        {/* 4 KPI Cards (exact match to AccountsDetailsReport Page 1) */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 8,
+            marginBottom: 16,
+          }}
+        >
+          {[
+            {
+              label: "SALE VOLUME",
+              val: formatPdfINR(sectionsData[0]?.totalAmount),
+              color: "#4f46e5",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "COLLECTION",
+              val: formatPdfINR(sectionsData[1]?.totalAmount),
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+            {
+              label: "PENDING PAYMENT",
+              val: formatPdfINR(sectionsData[2]?.totalAmount),
+              color: "#dc2626",
+              bg: "#fef2f2",
+            },
+            {
+              label: "TOTAL COLLECTION",
+              val: formatPdfINR(sectionsData[5]?.totalAmount),
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+          ].map((k) => (
+            <div
+              key={k.label}
+              style={{
+                background: k.bg,
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 8.5,
+                  fontWeight: 700,
+                  color: "#475569",
+                }}
+              >
+                {k.label}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: k.color,
+                  marginTop: 2,
+                }}
+              >
+                {k.val}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Table 1: All 6 Report Metrics Overview */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Financial Metrics Overview
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+            marginBottom: 18,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "26%" }}
+              >
+                Metric Section
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Overall Total
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "20%",
+                }}
+              >
+                Rate / Benchmark
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "16%" }}
+              >
+                Top Performer
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                Top Amount
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sectionsData.map((sec, idx) => {
+              const overall =
+                sec.cards?.find((c) => c.id.startsWith("overall")) ||
+                sec.cards?.[0];
+              const topUser = overall?.users?.[0];
+              return (
+                <tr
+                  key={sec.id}
+                  style={{
+                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                    {sec.title}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      textAlign: "right",
+                      color: sec.themeColor,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatPdfINR(overall?.totalAmount ?? sec.totalAmount)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      textAlign: "center",
+                      color: "#475569",
+                    }}
+                  >
+                    {overall?.rateLabel || "-"}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      color: "#1e293b",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {topUser?.name || "-"}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      textAlign: "right",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {topUser ? formatPdfINR(topUser.count) : "-"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        {/* Table 2: Division-Wise Cross-Metric Summary */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          {isBranchMode
+            ? `Branch Totals Across Metrics — ${selectedRegionName}${selectedBranchName ? ` (${selectedBranchName})` : ""}`
+            : "Region Totals Across Metrics"}
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "18%" }}
+              >
+                {isBranchMode ? "Region / Branch" : "Region Name"}
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "center", width: "7%" }}
+              >
+                Cust
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
+              >
+                Sale Vol.
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
+              >
+                Collection
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                Pending
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                New Pay
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                Re-Pay
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
+              >
+                Total Coll.
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {divisionOverviewRows.map((row, idx) => (
+              <tr
+                key={row.key}
+                style={{
+                  background: row.isOverall
+                    ? "#f5f3ff"
+                    : idx % 2 === 0
+                      ? "#ffffff"
+                      : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                  fontWeight: row.isOverall ? 700 : 400,
+                }}
+              >
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    fontWeight: 700,
+                    color: row.isOverall ? "#4338ca" : "#0f172a",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {row.title}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "center" }}>
+                  {formatPdfCount(row.customers)}
+                </td>
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    textAlign: "right",
+                    color: "#4f46e5",
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatPdfINR(row.sale_volume)}
+                </td>
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    textAlign: "right",
+                    color: "#059669",
+                  }}
+                >
+                  {formatPdfINR(row.collection)}
+                </td>
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    textAlign: "right",
+                    color: "#dc2626",
+                  }}
+                >
+                  {formatPdfINR(row.pending_payment)}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "right" }}>
+                  {formatPdfINR(row.new_payment)}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "right" }}>
+                  {formatPdfINR(row.re_payment)}
+                </td>
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    textAlign: "right",
+                    color: "#7c3aed",
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatPdfINR(row.total_collection)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTIONS 1–6: Each Report Section on Separate PDF Page(s)
+  // Separate Table per Region (or per Branch when Region is filtered) + Grand Total
+  // ---------------------------------------------------------------------------
+  sectionsData.forEach((sec, secIdx) => {
     const cards = sec.cards || [];
     const isSecSaleVolume = sec.metricKey === "sale_volume";
 
-    const summaryRows = cards.map((card) => {
-      const isOverall = card.id.startsWith("overall");
-      const topUser = card.users?.[0] || null;
-      return {
-        id: card.id,
-        title: card.title,
-        amount: card.totalAmount,
-        rateLabel: card.rateLabel,
-        isOverall,
-        customerCount: card.customerCount,
-        avgAmount: card.avgAmount,
-        topUser,
-      };
+    const branchCards = cards.filter((c) =>
+      String(c.id || "").startsWith("branch-"),
+    );
+    const regionCards = cards.filter((c) =>
+      String(c.id || "").startsWith("region-"),
+    );
+    const tableCards = branchCards.length > 0 ? branchCards : regionCards;
+
+    // Bin-pack separate Region/Branch tables onto pages of 955px max content height
+    const MAX_PAGE_CONTENT_H = 955;
+    const ROW_H = 22;
+    const TABLE_OVERHEAD = 86; // title + thead + grand total row + bottom spacing
+    const summaryTableH = 66 + cards.length * 25;
+
+    const sectionPages = [{ showSummary: true, blocks: [] }];
+    let currentPage = sectionPages[0];
+    let usedH = summaryTableH;
+
+    const pushNewSectionPage = () => {
+      const next = { showSummary: false, blocks: [] };
+      sectionPages.push(next);
+      currentPage = next;
+      usedH = 0;
+    };
+
+    tableCards.forEach((divCard, divIdx) => {
+      const cleanDivName = stripDivNum(divCard.title);
+      const tableHeading = formatDivisionHeading(divCard.title, divCard.id);
+      const divTotal = Math.round(Number(divCard.totalAmount || 0));
+      const divUsers = divCard.users || [];
+
+      if (divUsers.length === 0) {
+        const emptyH = 112;
+        if (usedH > 0 && usedH + emptyH > MAX_PAGE_CONTENT_H) {
+          pushNewSectionPage();
+        }
+        currentPage.blocks.push({
+          key: `${sec.id}-${divCard.id || divIdx}-empty`,
+          heading: tableHeading,
+          cleanDivName,
+          divTotal,
+          rows: [],
+          totalRowsCount: 0,
+          startRank: 1,
+          showGrandTotal: true,
+        });
+        usedH += emptyH;
+        return;
+      }
+
+      const fullTableH = TABLE_OVERHEAD + divUsers.length * ROW_H;
+
+      // Keep a Region/Branch table together on one page whenever it fits in a page
+      if (usedH > 0 && usedH + fullTableH > MAX_PAGE_CONTENT_H) {
+        if (fullTableH <= MAX_PAGE_CONTENT_H) {
+          pushNewSectionPage();
+        }
+      }
+
+      // Chunk if even on a fresh page (or remaining space) rows must paginate
+      let cursor = 0;
+      let chunkIdx = 0;
+      while (cursor < divUsers.length) {
+        const remainingH = MAX_PAGE_CONTENT_H - usedH;
+        const maxRowsHere = Math.floor((remainingH - TABLE_OVERHEAD) / ROW_H);
+        if (maxRowsHere < 6 && usedH > 0) {
+          pushNewSectionPage();
+          continue;
+        }
+        const safeCap = Math.max(6, maxRowsHere);
+        const slice = divUsers.slice(cursor, cursor + safeCap);
+        const isLastSlice = cursor + slice.length >= divUsers.length;
+        const hasMultipleParts = chunkIdx > 0 || !isLastSlice;
+
+        currentPage.blocks.push({
+          key: `${sec.id}-${divCard.id || divIdx}-c${chunkIdx}`,
+          heading: hasMultipleParts
+            ? `${tableHeading} (Part ${chunkIdx + 1})`
+            : tableHeading,
+          cleanDivName,
+          divTotal,
+          rows: slice,
+          totalRowsCount: divUsers.length,
+          startRank: cursor + 1,
+          showGrandTotal: isLastSlice,
+        });
+
+        usedH +=
+          (isLastSlice ? TABLE_OVERHEAD : TABLE_OVERHEAD - 26) +
+          slice.length * ROW_H;
+        cursor += slice.length;
+        chunkIdx += 1;
+
+        if (!isLastSlice) {
+          pushNewSectionPage();
+        }
+      }
     });
 
-    const regionalColumns =
-      cards.length > 1 && cards[0].id.startsWith("overall")
-        ? cards.slice(1)
-        : cards;
+    sectionPages.forEach((secPage, secPageIdx) => {
+      const pageSuffix =
+        sectionPages.length > 1
+          ? ` (${secPageIdx + 1}/${sectionPages.length})`
+          : "";
 
-    const gridColumnsStyle =
-      regionalColumns.length === 2
-        ? "repeat(2, 1fr)"
-        : regionalColumns.length === 3
-          ? "repeat(3, 1fr)"
-          : regionalColumns.length === 4
-            ? "repeat(4, 1fr)"
-            : "repeat(3, 1fr)";
+      pagesList.push(
+        <div
+          key={`pdf-sec-${sec.id}-p${secPageIdx}`}
+          className="accounts-pdf-page"
+          style={PAGE_STYLE}
+        >
+          <div>
+            {renderPageHeader(
+              `${secIdx + 1}. ${sec.sectionTitle.toUpperCase()}${pageSuffix}`,
+              secPageIdx === 0
+                ? `${branchCards.length > 0 ? "Branch" : "Region"} Totals & User-Level ${sec.title} Breakdown`
+                : `${sec.sectionTitle} — Continued`,
+              "#4f46e5",
+            )}
 
-    return (
-      <div className="accounts-pdf-page" style={PAGE_STYLE}>
-        <div>
-          {renderPdfHeader(`Section ${pageNum}: ${sec.sectionTitle}`, pageNum)}
-
-          {/* Section Title Banner */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: "#f8fafc",
-              border: "1px solid #e2e8f0",
-              borderLeft: `5px solid ${sec.themeColor}`,
-              borderRadius: "6px",
-              padding: "7px 12px",
-              marginBottom: "12px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: "22px",
-                  height: "22px",
-                  borderRadius: "5px",
-                  background: sec.badgeBg,
-                  color: sec.badgeColor,
-                  fontWeight: "bold",
-                }}
-              >
-                {sec.icon}
-              </span>
-              <span
-                style={{
-                  fontSize: "13px",
-                  fontWeight: "800",
-                  color: "#0f172a",
-                }}
-              >
-                {sec.sectionTitle}
-              </span>
-            </div>
-            <span
-              style={{
-                fontSize: "10px",
-                fontWeight: "700",
-                padding: "3px 9px",
-                borderRadius: "10px",
-                background: sec.badgeBg,
-                color: sec.badgeColor,
-              }}
-            >
-              {sec.badgeText}
-            </span>
-          </div>
-
-          {/* Table 1: Regional & Division Summary Table */}
-          <div
-            style={{
-              marginBottom: "14px",
-              borderRadius: "6px",
-              border: "1px solid #e2e8f0",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                background: "#f1f5f9",
-                padding: "5px 10px",
-                borderBottom: "1px solid #e2e8f0",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: "10px",
-                  fontWeight: "700",
-                  color: "#334155",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.3px",
-                }}
-              >
-                Executive Summary — Regional Totals & Distribution
-              </span>
-              <span
-                style={{
-                  fontSize: "9.5px",
-                  fontWeight: "600",
-                  color: "#64748b",
-                }}
-              >
-                {summaryRows.length} Divisions / Cards
-              </span>
-            </div>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                background: "#ffffff",
-              }}
-            >
-              <thead>
-                <tr
-                  style={{
-                    background: "#f8fafc",
-                    borderBottom: `2px solid ${sec.themeColor}`,
-                  }}
-                >
-                  <th
-                    style={{
-                      textAlign: "left",
-                      padding: "5px 8px",
-                      fontSize: "9.5px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    DIVISION / REGION
-                  </th>
-                  <th
-                    style={{
-                      textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9.5px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    TOTAL AMOUNT
-                  </th>
-                  <th
-                    style={{
-                      textAlign: "center",
-                      padding: "5px 8px",
-                      fontSize: "9.5px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    SHARE / RATE
-                  </th>
-                  {isSecSaleVolume && (
-                    <>
-                      <th
-                        style={{
-                          textAlign: "center",
-                          padding: "5px 8px",
-                          fontSize: "9.5px",
-                          fontWeight: "700",
-                          color: "#475569",
-                        }}
-                      >
-                        CUSTOMERS
-                      </th>
-                      <th
-                        style={{
-                          textAlign: "right",
-                          padding: "5px 8px",
-                          fontSize: "9.5px",
-                          fontWeight: "700",
-                          color: "#475569",
-                        }}
-                      >
-                        AVG / CUSTOMER
-                      </th>
-                    </>
-                  )}
-                  <th
-                    style={{
-                      textAlign: "left",
-                      padding: "5px 8px",
-                      fontSize: "9.5px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    TOP PERFORMER
-                  </th>
-                  <th
-                    style={{
-                      textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9.5px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    TOP AMOUNT
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {summaryRows.map((row, rIdx) => (
-                  <tr
-                    key={row.id || rIdx}
-                    style={{
-                      background:
-                        rIdx === 0 && row.isOverall
-                          ? "#faf5ff"
-                          : rIdx % 2 === 0
-                            ? "#ffffff"
-                            : "#f8fafc",
-                      borderBottom: "1px solid #f1f5f9",
-                    }}
-                  >
-                    <td
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "9.5px",
-                        fontWeight: row.isOverall ? "800" : "600",
-                        color: row.isOverall ? "#5b21b6" : "#0f172a",
-                      }}
-                    >
-                      {row.title}
-                    </td>
-                    <td
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "10px",
-                        fontWeight: "800",
-                        color: row.isOverall ? sec.themeColor : "#0f172a",
-                        textAlign: "right",
-                      }}
-                    >
-                      ₹{Math.round(Number(row.amount || 0)).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "9.5px",
-                        fontWeight: "600",
-                        color: "#475569",
-                        textAlign: "center",
-                      }}
-                    >
-                      {row.rateLabel}
-                    </td>
-                    {isSecSaleVolume && (
-                      <>
-                        <td
-                          style={{
-                            padding: "5px 8px",
-                            fontSize: "9.5px",
-                            color: "#475569",
-                            textAlign: "center",
-                          }}
-                        >
-                          {row.customerCount !== undefined
-                            ? `${Number(row.customerCount).toLocaleString("en-IN")} cust`
-                            : "-"}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 8px",
-                            fontSize: "9.5px",
-                            color: "#475569",
-                            textAlign: "right",
-                          }}
-                        >
-                          {row.avgAmount !== undefined
-                            ? `₹${Math.round(Number(row.avgAmount)).toLocaleString("en-IN")}`
-                            : "-"}
-                        </td>
-                      </>
-                    )}
-                    <td
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "9.5px",
-                        color: "#1e293b",
-                        maxWidth: "180px",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={row.topUser?.name || "-"}
-                    >
-                      {row.topUser?.name || "-"}
-                    </td>
-                    <td
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "9.5px",
-                        fontWeight: "700",
-                        color: "#0f172a",
-                        textAlign: "right",
-                      }}
-                    >
-                      {row.topUser?.count
-                        ? `₹${Math.round(Number(row.topUser.count)).toLocaleString("en-IN")}`
-                        : "-"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Table 2: Detailed Counsellors Tabular Ledger (Side-by-Side Clean Columns - ZERO CARDS!) */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: gridColumnsStyle,
-              gap: "12px",
-              alignItems: "flex-start",
-            }}
-          >
-            {regionalColumns.map((colCard) => {
-              const colUsers = colCard.users || [];
-              const cardColor = colCard.color || sec.themeColor;
-              return (
+            {/* Summary Table on First Page of Section */}
+            {secPage.showSummary && (
+              <>
                 <div
-                  key={colCard.id}
                   style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "6px",
-                    overflow: "hidden",
-                    background: "#ffffff",
-                    boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: "#1e1b4b",
+                    marginBottom: 6,
                   }}
                 >
-                  {/* Division Header Banner */}
-                  <div
-                    style={{
-                      background: "#f8fafc",
-                      borderBottom: `2px solid ${cardColor}`,
-                      padding: "5px 8px",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        fontWeight: "700",
-                        color: "#1e293b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.2px",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        maxWidth: "180px",
-                      }}
-                      title={colCard.title}
-                    >
-                      {colCard.title} ({colUsers.length})
-                    </span>
-                    <span
-                      style={{
-                        fontSize: "10.5px",
-                        fontWeight: "800",
-                        color: cardColor,
-                      }}
-                    >
-                      {colCard.totalFormatted ||
-                        `₹${Math.round(Number(colCard.totalAmount || 0)).toLocaleString("en-IN")}`}
-                    </span>
-                  </div>
-
-                  {/* Counsellor Rows Table */}
-                  <table
-                    style={{ width: "100%", borderCollapse: "collapse" }}
-                  >
-                    <thead>
-                      <tr
+                  {branchCards.length > 0
+                    ? `Branch Summary — ${selectedRegionName || "Region"}`
+                    : "Regional Distribution Summary"}
+                </div>
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    fontSize: 9.5,
+                    tableLayout: "fixed",
+                    marginBottom: 16,
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+                      <th
                         style={{
-                          background: "#f1f5f9",
-                          borderBottom: "1px solid #e2e8f0",
+                          padding: "6px 6px",
+                          textAlign: "left",
+                          width: isSecSaleVolume ? "22%" : "28%",
                         }}
                       >
-                        <th
-                          style={{
-                            width: "24px",
-                            textAlign: "center",
-                            padding: "3.5px 4px",
-                            fontSize: "8.5px",
-                            fontWeight: "700",
-                            color: "#64748b",
-                          }}
-                        >
-                          #
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: "3.5px 6px",
-                            fontSize: "8.5px",
-                            fontWeight: "700",
-                            color: "#475569",
-                          }}
-                        >
-                          COUNSELLOR
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "right",
-                            padding: "3.5px 6px",
-                            fontSize: "8.5px",
-                            fontWeight: "700",
-                            color: "#475569",
-                          }}
-                        >
-                          AMOUNT
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {colUsers.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={3}
+                        {branchCards.length > 0
+                          ? "Region / Branch"
+                          : "Region Name"}
+                      </th>
+                      <th
+                        style={{
+                          padding: "6px 6px",
+                          textAlign: "right",
+                          width: isSecSaleVolume ? "15%" : "18%",
+                        }}
+                      >
+                        Total Amount
+                      </th>
+                      <th
+                        style={{
+                          padding: "6px 6px",
+                          textAlign: "center",
+                          width: isSecSaleVolume ? "16%" : "18%",
+                        }}
+                      >
+                        Share / Rate
+                      </th>
+                      {isSecSaleVolume && (
+                        <>
+                          <th
                             style={{
+                              padding: "6px 6px",
                               textAlign: "center",
-                              padding: "14px",
-                              fontSize: "9px",
-                              color: "#94a3b8",
+                              width: "9%",
                             }}
                           >
-                            No user records
+                            Cust
+                          </th>
+                          <th
+                            style={{
+                              padding: "6px 6px",
+                              textAlign: "right",
+                              width: "12%",
+                            }}
+                          >
+                            Avg / Cust
+                          </th>
+                        </>
+                      )}
+                      <th
+                        style={{
+                          padding: "6px 6px",
+                          textAlign: "left",
+                          width: isSecSaleVolume ? "15%" : "22%",
+                        }}
+                      >
+                        Top Performer
+                      </th>
+                      <th
+                        style={{
+                          padding: "6px 6px",
+                          textAlign: "right",
+                          width: isSecSaleVolume ? "11%" : "14%",
+                        }}
+                      >
+                        Top Amt
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cards.map((card, rIdx) => {
+                      const isOverall =
+                        card.id?.startsWith("overall") ||
+                        (Boolean(selectedBranchId) &&
+                          card.id?.startsWith("region-"));
+                      const topUser = card.users?.[0] || null;
+                      return (
+                        <tr
+                          key={card.id || rIdx}
+                          style={{
+                            background: isOverall
+                              ? "#f5f3ff"
+                              : rIdx % 2 === 0
+                                ? "#ffffff"
+                                : "#f8fafc",
+                            borderBottom: "1px solid #e2e8f0",
+                          }}
+                        >
+                          <td
+                            style={{
+                              padding: "5px 6px",
+                              fontWeight: 700,
+                              color: isOverall ? "#4338ca" : "#0f172a",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {stripDivNum(card.title)}
+                          </td>
+                          <td
+                            style={{
+                              padding: "5px 6px",
+                              textAlign: "right",
+                              color: sec.themeColor,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {formatPdfINR(card.totalAmount)}
+                          </td>
+                          <td
+                            style={{
+                              padding: "5px 6px",
+                              textAlign: "center",
+                              color: "#475569",
+                            }}
+                          >
+                            {card.rateLabel || "-"}
+                          </td>
+                          {isSecSaleVolume && (
+                            <>
+                              <td
+                                style={{
+                                  padding: "5px 6px",
+                                  textAlign: "center",
+                                }}
+                              >
+                                {card.customerCount !== undefined
+                                  ? formatPdfCount(card.customerCount)
+                                  : "-"}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "5px 6px",
+                                  textAlign: "right",
+                                }}
+                              >
+                                {card.avgAmount !== undefined
+                                  ? formatPdfINR(card.avgAmount)
+                                  : "-"}
+                              </td>
+                            </>
+                          )}
+                          <td
+                            style={{
+                              padding: "5px 6px",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {topUser?.name || "-"}
+                          </td>
+                          <td
+                            style={{
+                              padding: "5px 6px",
+                              textAlign: "right",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {topUser ? formatPdfINR(topUser.count) : "-"}
                           </td>
                         </tr>
-                      ) : (
-                        colUsers.map((u, uIdx) => (
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            {/* Separate Table for Each Region / Branch */}
+            {secPage.blocks.map((block, bIdx) => (
+              <div
+                key={block.key}
+                style={{ marginTop: bIdx > 0 ? 14 : 0, marginBottom: 4 }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: "#0f172a",
+                    marginBottom: 5,
+                  }}
+                >
+                  <span>
+                    {block.heading} — {sec.title} ({block.totalRowsCount} Users)
+                  </span>
+                  <span style={{ color: sec.themeColor, fontWeight: 800 }}>
+                    Total: {formatPdfINR(block.divTotal)}
+                  </span>
+                </div>
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    fontSize: 9,
+                    tableLayout: "fixed",
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "center",
+                          width: "8%",
+                        }}
+                      >
+                        Rank
+                      </th>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "left",
+                          width: "14%",
+                        }}
+                      >
+                        ID
+                      </th>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "left",
+                          width: "34%",
+                        }}
+                      >
+                        User Name
+                      </th>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "left",
+                          width: "18%",
+                        }}
+                      >
+                        {branchCards.length > 0 ? "Branch" : "Region"}
+                      </th>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "center",
+                          width: "10%",
+                        }}
+                      >
+                        Share
+                      </th>
+                      <th
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "right",
+                          width: "16%",
+                        }}
+                      >
+                        {sec.title}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          style={{
+                            padding: "12px 8px",
+                            textAlign: "center",
+                            color: "#94a3b8",
+                          }}
+                        >
+                          No user records available for {block.cleanDivName}
+                        </td>
+                      </tr>
+                    ) : (
+                      block.rows.map((u, idx) => {
+                        const parsed = splitUserLabel(u.name, u.id);
+                        const amt = Math.round(Number(u.count || 0));
+                        const sharePct =
+                          block.divTotal > 0
+                            ? `${((amt / block.divTotal) * 100).toFixed(1)}%`
+                            : "0.0%";
+                        return (
                           <tr
-                            key={u.id || uIdx}
+                            key={`${block.key}-${u.id || idx}`}
                             style={{
-                              background:
-                                uIdx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                              borderBottom: "1px solid #f1f5f9",
+                              background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                              borderBottom: "1px solid #e2e8f0",
                             }}
                           >
                             <td
                               style={{
+                                padding: "4.5px 5px",
                                 textAlign: "center",
-                                padding: "3px 4px",
-                                fontSize: "8.5px",
-                                fontWeight: "700",
                                 color: "#64748b",
+                                fontWeight: 600,
                               }}
                             >
-                              {uIdx + 1}
+                              {block.startRank + idx}
                             </td>
                             <td
                               style={{
-                                padding: "3px 6px",
-                                fontSize: "9px",
-                                fontWeight: "600",
-                                color: "#1e293b",
-                                maxWidth: "160px",
+                                padding: "4.5px 5px",
+                                fontWeight: 700,
+                                color: "#4f46e5",
+                              }}
+                            >
+                              {parsed.code}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4.5px 5px",
+                                fontWeight: 600,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
                               }}
-                              title={u.name}
                             >
-                              {u.name}
+                              {parsed.name}
                             </td>
                             <td
                               style={{
-                                textAlign: "right",
-                                padding: "3px 6px",
-                                fontSize: "9px",
-                                fontWeight: "700",
-                                color: "#0f172a",
+                                padding: "4.5px 5px",
+                                color: "#475569",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
                               }}
                             >
-                              ₹{Math.round(Number(u.count || 0)).toLocaleString("en-IN")}
+                              {block.cleanDivName}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4.5px 5px",
+                                textAlign: "center",
+                                color: "#475569",
+                              }}
+                            >
+                              {sharePct}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4.5px 5px",
+                                textAlign: "right",
+                                color: sec.themeColor,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatPdfINR(amt)}
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              );
-            })}
+                        );
+                      })
+                    )}
+
+                    {block.showGrandTotal && (
+                      <tr
+                        style={{
+                          background: "#f5f3ff",
+                          borderTop: "2px solid #4f46e5",
+                          fontWeight: 800,
+                        }}
+                      >
+                        <td
+                          colSpan={4}
+                          style={{
+                            padding: "5.5px 5px",
+                            color: "#1e1b4b",
+                          }}
+                        >
+                          {block.cleanDivName} GRAND TOTAL (
+                          {block.totalRowsCount} Users)
+                        </td>
+                        <td
+                          style={{
+                            padding: "5.5px 5px",
+                            textAlign: "center",
+                            color: "#1e1b4b",
+                          }}
+                        >
+                          100.0%
+                        </td>
+                        <td
+                          style={{
+                            padding: "5.5px 5px",
+                            textAlign: "right",
+                            color: sec.themeColor,
+                          }}
+                        >
+                          {formatPdfINR(block.divTotal)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ))}
           </div>
+        </div>,
+      );
+    });
+  });
 
-          {/* Extra Content (e.g. Payment Verification on Page 6) */}
-          {extraContent}
-        </div>
+  // ---------------------------------------------------------------------------
+  // SECTION 7: Payment Verification & Audit Status (Dedicated Separate Page)
+  // ---------------------------------------------------------------------------
+  const verifiedAmt = Math.round(Number(reportData.verified || 0));
+  const needVerifyAmt = Math.round(Number(reportData.need_to_verify || 0));
+  const rejectedAmt = Math.round(Number(reportData.rejected || 0));
+  const totalVerificationPool = verifiedAmt + needVerifyAmt + rejectedAmt;
+  const totalVerificationDailyAvg =
+    Math.round(Number(accountsAnalytics.verifiedDailyAvg || 0)) +
+    Math.round(Number(accountsAnalytics.needToVerifyDailyAvg || 0)) +
+    Math.round(Number(accountsAnalytics.rejectedDailyAvg || 0));
 
-        {renderPdfFooter(pageNum)}
-      </div>
-    );
-  };
+  const verificationRows = [
+    {
+      key: "verified",
+      category: "Verified Payments",
+      amount: verifiedAmt,
+      pct: `${accountsAnalytics.verifiedPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.verifiedDailyAvg || 0,
+      status: "Approved & Reconciled",
+      color: "#059669",
+    },
+    {
+      key: "need_to_verify",
+      category: "Need to Verify",
+      amount: needVerifyAmt,
+      pct: `${accountsAnalytics.needToVerifyPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.needToVerifyDailyAvg || 0,
+      status: "Awaiting Review",
+      color: "#7c3aed",
+    },
+    {
+      key: "rejected",
+      category: "Rejected Payments",
+      amount: rejectedAmt,
+      pct: `${accountsAnalytics.rejectedPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.rejectedDailyAvg || 0,
+      status: "Declined / Action Required",
+      color: "#dc2626",
+    },
+  ];
 
-  const renderPaymentVerificationSection = () => (
+  pagesList.push(
     <div
-      style={{
-        marginTop: "14px",
-        borderRadius: "6px",
-        border: "1px solid #e2e8f0",
-        overflow: "hidden",
-      }}
+      key="pdf-verification"
+      className="accounts-pdf-page"
+      style={PAGE_STYLE}
     >
-      <div
-        style={{
-          background: "#f5f3ff",
-          padding: "6px 12px",
-          borderBottom: "2px solid #7c3aed",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <span
+      <div>
+        {renderPageHeader(
+          "7. PAYMENT VERIFICATION & AUDIT STATUS",
+          "Verified, Need to Verify & Rejected Collections Reconciliation",
+          "#4f46e5",
+        )}
+
+        <div
           style={{
-            fontSize: "11px",
-            fontWeight: "700",
-            color: "#5b21b6",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 8,
+            marginBottom: 16,
           }}
         >
-          <HiOutlineShieldCheck size={16} /> Payment Verification & Audit Reconciliation Status
-        </span>
-        <span
-          style={{
-            fontSize: "9.5px",
-            fontWeight: "600",
-            color: "#6d28d9",
-            background: "#ede9fe",
-            padding: "2px 8px",
-            borderRadius: "10px",
-          }}
-        >
-          Verified, Need to Verify & Rejected Collections
-        </span>
-      </div>
-      <table style={{ width: "100%", borderCollapse: "collapse", background: "#ffffff" }}>
-        <thead>
-          <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
-            <th
+          {[
+            {
+              label: "VERIFIED PAYMENTS",
+              val: formatPdfINR(verifiedAmt),
+              sub: `${accountsAnalytics.verifiedPercent || "0.0"}% Verified`,
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+            {
+              label: "NEED TO VERIFY",
+              val: formatPdfINR(needVerifyAmt),
+              sub: `${accountsAnalytics.needToVerifyPercent || "0.0"}% Awaiting Review`,
+              color: "#7c3aed",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "REJECTED PAYMENTS",
+              val: formatPdfINR(rejectedAmt),
+              sub: `${accountsAnalytics.rejectedPercent || "0.0"}% Declined`,
+              color: "#dc2626",
+              bg: "#fef2f2",
+            },
+          ].map((k) => (
+            <div
+              key={k.label}
               style={{
-                textAlign: "left",
-                padding: "8px 12px",
-                fontSize: "10px",
-                fontWeight: "700",
-                color: "#059669",
-                borderRight: "1px solid #e2e8f0",
-                width: "33.33%",
+                background: k.bg,
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid #e2e8f0",
               }}
             >
-              VERIFIED PAYMENTS (APPROVED)
-            </th>
-            <th
-              style={{
-                textAlign: "left",
-                padding: "8px 12px",
-                fontSize: "10px",
-                fontWeight: "700",
-                color: "#7c3aed",
-                borderRight: "1px solid #e2e8f0",
-                width: "33.33%",
-              }}
-            >
-              NEED TO VERIFY (AWAITING REVIEW)
-            </th>
-            <th
-              style={{
-                textAlign: "left",
-                padding: "8px 12px",
-                fontSize: "10px",
-                fontWeight: "700",
-                color: "#e11d48",
-                width: "33.33%",
-              }}
-            >
-              REJECTED PAYMENTS (ACTION REQ.)
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td
-              style={{
-                padding: "10px 12px",
-                borderRight: "1px solid #e2e8f0",
-                verticalAlign: "top",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "17px",
-                  fontWeight: "800",
-                  color: "#059669",
-                }}
-              >
-                ₹{Math.round(Number(reportData.verified)).toLocaleString("en-IN")}
+              <div style={{ fontSize: 8.5, fontWeight: 700, color: "#475569" }}>
+                {k.label}
               </div>
               <div
                 style={{
-                  fontSize: "9.5px",
-                  color: "#059669",
-                  fontWeight: "600",
-                  marginTop: "3px",
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: k.color,
+                  marginTop: 2,
                 }}
               >
-                {accountsAnalytics.verifiedPercent}% Verified & Approved
+                {k.val}
               </div>
-              <div
-                style={{
-                  fontSize: "9px",
-                  color: "#64748b",
-                  marginTop: "3px",
-                }}
-              >
-                Daily Avg: <strong>₹{Math.round(Number(accountsAnalytics.verifiedDailyAvg || 0)).toLocaleString("en-IN")}</strong> / day
-              </div>
-            </td>
-            <td
-              style={{
-                padding: "10px 12px",
-                borderRight: "1px solid #e2e8f0",
-                verticalAlign: "top",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "17px",
-                  fontWeight: "800",
-                  color: "#7c3aed",
-                }}
-              >
-                ₹{Math.round(Number(reportData.need_to_verify)).toLocaleString("en-IN")}
-              </div>
-              <div
-                style={{
-                  fontSize: "9.5px",
-                  color: "#7c3aed",
-                  fontWeight: "600",
-                  marginTop: "3px",
-                }}
-              >
-                {accountsAnalytics.needToVerifyPercent}% Awaiting Verification
-              </div>
-              <div
-                style={{
-                  fontSize: "9px",
-                  color: "#64748b",
-                  marginTop: "3px",
-                }}
-              >
-                Daily Avg: <strong>₹{Math.round(Number(accountsAnalytics.needToVerifyDailyAvg || 0)).toLocaleString("en-IN")}</strong> / day
-              </div>
-            </td>
-            <td
-              style={{
-                padding: "10px 12px",
-                verticalAlign: "top",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "17px",
-                  fontWeight: "800",
-                  color: "#e11d48",
-                }}
-              >
-                ₹{Math.round(Number(reportData.rejected)).toLocaleString("en-IN")}
-              </div>
-              <div
-                style={{
-                  fontSize: "9.5px",
-                  color: "#e11d48",
-                  fontWeight: "600",
-                  marginTop: "3px",
-                }}
-              >
-                {accountsAnalytics.rejectedPercent}% Declined
-              </div>
-              <div
-                style={{
-                  fontSize: "9px",
-                  color: "#64748b",
-                  marginTop: "3px",
-                }}
-              >
-                Daily Avg: <strong>₹{Math.round(Number(accountsAnalytics.rejectedDailyAvg || 0)).toLocaleString("en-IN")}</strong> / day
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-
-  const renderMasterMatrixPage = (pageUsers, chunkIdx) => {
-    const pageNum = 6 + chunkIdx + 1;
-    const startIdx = chunkIdx * MASTER_USERS_PER_PAGE;
-    const isLastPage = chunkIdx === masterPageChunks.length - 1;
-
-    return (
-      <div className="accounts-pdf-page" style={PAGE_STYLE}>
-        <div>
-          {renderPdfHeader(
-            `Master Performance Ledger (Part ${chunkIdx + 1} of ${masterPageChunks.length})`,
-            pageNum,
-          )}
-
-          {/* Banner */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: "#faf5ff",
-              border: "1px solid #ddd6fe",
-              borderLeft: "5px solid #7c3aed",
-              borderRadius: "6px",
-              padding: "7px 12px",
-              marginBottom: "12px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <FiTable size={18} style={{ color: "#7c3aed" }} />
-              <div>
-                <span
-                  style={{
-                    fontSize: "13px",
-                    fontWeight: "800",
-                    color: "#0f172a",
-                  }}
-                >
-                  Master Counsellor Financial Performance Matrix
-                </span>
-                <span
-                  style={{
-                    fontSize: "10.5px",
-                    color: "#64748b",
-                    marginLeft: "8px",
-                  }}
-                >
-                  (Ranks #{startIdx + 1} to #{startIdx + pageUsers.length} of {masterUsersList.length})
-                </span>
+              <div style={{ fontSize: 8.5, color: "#64748b", marginTop: 2 }}>
+                {k.sub}
               </div>
             </div>
-            <span
-              style={{
-                fontSize: "10px",
-                fontWeight: "700",
-                padding: "3px 9px",
-                borderRadius: "10px",
-                background: "#ede9fe",
-                color: "#6d28d9",
-              }}
-            >
-              All 6 Financial Metrics Consolidated
-            </span>
-          </div>
+          ))}
+        </div>
 
-          {/* Master Table */}
-          <div
-            style={{
-              borderRadius: "6px",
-              border: "1px solid #e2e8f0",
-              overflow: "hidden",
-            }}
-          >
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                background: "#ffffff",
-              }}
-            >
-              <thead>
-                <tr
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "7px 8px", textAlign: "left", width: "26%" }}
+              >
+                Verification Category
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
+              >
+                Total Amount
+              </th>
+              <th
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "center",
+                  width: "14%",
+                }}
+              >
+                Pool Share
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
+              >
+                Daily Avg / Day
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "left", width: "24%" }}
+              >
+                Audit Status
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {verificationRows.map((row, idx) => (
+              <tr
+                key={row.key}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "7px 8px", fontWeight: 700 }}>
+                  {row.category}
+                </td>
+                <td
                   style={{
-                    background: "#f1f5f9",
-                    borderBottom: "2px solid #7c3aed",
+                    padding: "7px 8px",
+                    textAlign: "right",
+                    color: row.color,
+                    fontWeight: 700,
                   }}
                 >
-                  <th
+                  {formatPdfINR(row.amount)}
+                </td>
+                <td
+                  style={{
+                    padding: "7px 8px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: "#475569",
+                  }}
+                >
+                  {row.pct}
+                </td>
+                <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                  {formatPdfINR(row.dailyAvg)}
+                </td>
+                <td style={{ padding: "7px 8px", color: "#475569" }}>
+                  {row.status}
+                </td>
+              </tr>
+            ))}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td style={{ padding: "7px 8px", color: "#1e1b4b" }}>
+                TOTAL VERIFICATION POOL
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "right",
+                  color: "#4f46e5",
+                }}
+              >
+                {formatPdfINR(totalVerificationPool)}
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                100.0%
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "right",
+                  color: "#1e1b4b",
+                }}
+              >
+                {formatPdfINR(totalVerificationDailyAvg)}
+              </td>
+              <td style={{ padding: "7px 8px", color: "#475569" }}>
+                Verified + Pending Review + Rejected
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTION 8: Master User Performance Ledger (38 rows/page -> fills A4 page cleanly)
+  // ---------------------------------------------------------------------------
+  const MASTER_USERS_PER_PAGE = 38;
+  const masterPageChunks = [];
+  for (let i = 0; i < masterUsersList.length; i += MASTER_USERS_PER_PAGE) {
+    masterPageChunks.push(masterUsersList.slice(i, i + MASTER_USERS_PER_PAGE));
+  }
+  if (masterPageChunks.length === 0) {
+    masterPageChunks.push([]);
+  }
+
+  masterPageChunks.forEach((chunk, chunkIdx) => {
+    const isLastMasterChunk = chunkIdx === masterPageChunks.length - 1;
+    pagesList.push(
+      <div
+        key={`pdf-master-${chunkIdx}`}
+        className="accounts-pdf-page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            `USER PERFORMANCE LEDGER ${
+              masterPageChunks.length > 1
+                ? `(${chunkIdx + 1}/${masterPageChunks.length})`
+                : ""
+            }${
+              selectedRegionName
+                ? ` — ${selectedRegionName.toUpperCase()}${selectedBranchName ? ` | ${selectedBranchName.toUpperCase()}` : ""}`
+                : ""
+            }`,
+            `Consolidated Financial Matrix across All 6 Metrics (${masterUsersList.length} Users)`,
+            "#0f172a",
+          )}
+
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 9,
+              tableLayout: "fixed",
+            }}
+          >
+            <thead>
+              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "10%",
+                  }}
+                >
+                  ID
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "18%",
+                  }}
+                >
+                  Name
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "12%",
+                  }}
+                >
+                  {hasBranchBreakdown ? "Branch" : "Region"}
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "10%",
+                  }}
+                >
+                  Sale Vol.
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "10%",
+                  }}
+                >
+                  Collection
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "10%",
+                  }}
+                >
+                  Pending
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "10%",
+                  }}
+                >
+                  New Pay
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "9%",
+                  }}
+                >
+                  Re-Pay
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "11%",
+                  }}
+                >
+                  Total Coll.
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {chunk.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={9}
                     style={{
-                      width: "28px",
+                      padding: "16px 8px",
                       textAlign: "center",
-                      padding: "5px 6px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      color: "#94a3b8",
                     }}
                   >
-                    #
-                  </th>
-                  <th
+                    No user records found
+                  </td>
+                </tr>
+              ) : (
+                chunk.map((u, idx) => (
+                  <tr
+                    key={u.id || idx}
                     style={{
-                      textAlign: "left",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
                     }}
                   >
-                    COUNSELLOR / USER
-                  </th>
-                  <th
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        fontWeight: 700,
+                        color: "#4f46e5",
+                      }}
+                    >
+                      {u.view_user_id}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        fontWeight: 600,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {u.user_name}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        color: "#475569",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {u.regionName}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        textAlign: "right",
+                        color: "#4f46e5",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {formatPdfINR(u.sale_volume)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        textAlign: "right",
+                        color: "#059669",
+                      }}
+                    >
+                      {formatPdfINR(u.collection)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        textAlign: "right",
+                        color: "#dc2626",
+                      }}
+                    >
+                      {formatPdfINR(u.pending_payment)}
+                    </td>
+                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
+                      {formatPdfINR(u.new_payment)}
+                    </td>
+                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
+                      {formatPdfINR(u.re_payment)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        textAlign: "right",
+                        color: "#7c3aed",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {formatPdfINR(u.total_collection)}
+                    </td>
+                  </tr>
+                ))
+              )}
+
+              {isLastMasterChunk && (
+                <tr
+                  style={{
+                    background: "#f5f3ff",
+                    borderTop: "2px solid #4f46e5",
+                    fontWeight: 800,
+                  }}
+                >
+                  <td
+                    colSpan={3}
                     style={{
-                      textAlign: "center",
-                      padding: "5px 6px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      padding: "6px 5px",
+                      color: "#1e1b4b",
                     }}
                   >
-                    REGION
-                  </th>
-                  <th
+                    GRAND TOTAL ({masterUsersList.length} Users)
+                  </td>
+                  <td
                     style={{
+                      padding: "6px 5px",
                       textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      color: "#4f46e5",
                     }}
                   >
-                    SALE VOLUME
-                  </th>
-                  <th
+                    {formatPdfINR(totalSaleVolume)}
+                  </td>
+                  <td
                     style={{
+                      padding: "6px 5px",
                       textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      color: "#059669",
                     }}
                   >
-                    COLLECTION
-                  </th>
-                  <th
+                    {formatPdfINR(totalCollection)}
+                  </td>
+                  <td
                     style={{
+                      padding: "6px 5px",
                       textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
+                      color: "#dc2626",
                     }}
                   >
-                    PENDING
-                  </th>
-                  <th
+                    {formatPdfINR(totalPending)}
+                  </td>
+                  <td style={{ padding: "6px 5px", textAlign: "right" }}>
+                    {formatPdfINR(totalNewPayment)}
+                  </td>
+                  <td style={{ padding: "6px 5px", textAlign: "right" }}>
+                    {formatPdfINR(totalRePayment)}
+                  </td>
+                  <td
                     style={{
+                      padding: "6px 5px",
                       textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    NEW PAYMENT
-                  </th>
-                  <th
-                    style={{
-                      textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "700",
-                      color: "#475569",
-                    }}
-                  >
-                    RE-PAYMENT
-                  </th>
-                  <th
-                    style={{
-                      textAlign: "right",
-                      padding: "5px 8px",
-                      fontSize: "9px",
-                      fontWeight: "800",
                       color: "#7c3aed",
                     }}
                   >
-                    TOTAL COLL.
-                  </th>
+                    {formatPdfINR(totalCollectionSum)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {pageUsers.map((u, idx) => {
-                  const globalRank = startIdx + idx + 1;
-                  return (
-                    <tr
-                      key={u.id || idx}
-                      style={{
-                        background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                        borderBottom: "1px solid #f1f5f9",
-                      }}
-                    >
-                      <td
-                        style={{
-                          textAlign: "center",
-                          padding: "3.5px 6px",
-                          fontSize: "8.5px",
-                          fontWeight: "700",
-                          color: "#64748b",
-                        }}
-                      >
-                        {globalRank}
-                      </td>
-                      <td
-                        style={{
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: "#0f172a",
-                          maxWidth: "180px",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                        title={u.name}
-                      >
-                        {u.name}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "center",
-                          padding: "3.5px 6px",
-                          fontSize: "8.5px",
-                          fontWeight: "600",
-                          color: "#475569",
-                        }}
-                      >
-                        {u.regionName}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: "#1e293b",
-                        }}
-                      >
-                        ₹{Math.round(u.sale_volume || 0).toLocaleString("en-IN")}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: "#1e293b",
-                        }}
-                      >
-                        ₹{Math.round(u.collection || 0).toLocaleString("en-IN")}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: u.pending_payment > 0 ? "#e11d48" : "#64748b",
-                        }}
-                      >
-                        ₹{Math.round(u.pending_payment || 0).toLocaleString("en-IN")}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: "#1e293b",
-                        }}
-                      >
-                        ₹{Math.round(u.new_payment || 0).toLocaleString("en-IN")}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9px",
-                          fontWeight: "600",
-                          color: "#1e293b",
-                        }}
-                      >
-                        ₹{Math.round(u.re_payment || 0).toLocaleString("en-IN")}
-                      </td>
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "3.5px 8px",
-                          fontSize: "9.5px",
-                          fontWeight: "800",
-                          color: "#7c3aed",
-                        }}
-                      >
-                        ₹{Math.round(u.total_collection || 0).toLocaleString("en-IN")}
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {isLastPage && (
-                  <tr
-                    style={{
-                      background: "#f5f3ff",
-                      borderTop: "2px solid #7c3aed",
-                    }}
-                  >
-                    <td
-                      colSpan={3}
-                      style={{
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#5b21b6",
-                        textAlign: "right",
-                      }}
-                    >
-                      TOTAL COMPANY SUM ({masterUsersList.length} COUNSELLORS):
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#0f172a",
-                      }}
-                    >
-                      ₹{Math.round(totalSaleVolume).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#0f172a",
-                      }}
-                    >
-                      ₹{Math.round(totalCollection).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#e11d48",
-                      }}
-                    >
-                      ₹{Math.round(totalPending).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#0f172a",
-                      }}
-                    >
-                      ₹{Math.round(totalNewPayment).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9px",
-                        fontWeight: "800",
-                        color: "#0f172a",
-                      }}
-                    >
-                      ₹{Math.round(totalRePayment).toLocaleString("en-IN")}
-                    </td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        padding: "5px 8px",
-                        fontSize: "9.5px",
-                        fontWeight: "800",
-                        color: "#7c3aed",
-                      }}
-                    >
-                      ₹{Math.round(totalCollectionSum).toLocaleString("en-IN")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              )}
+            </tbody>
+          </table>
         </div>
-
-        {renderPdfFooter(pageNum)}
-      </div>
+      </div>,
     );
-  };
+  });
+
+  const totalPages = pagesList.length;
 
   return (
     <>
-      {/* PAGE 1: Section 1 (Sale Volume Summary & Regional Distribution) */}
-      {renderSectionPage(sectionsData[0], 1)}
-
-      {/* PAGE 2: Section 2 (Collection Summary & Regional Distribution) */}
-      {renderSectionPage(sectionsData[1], 2)}
-
-      {/* PAGE 3: Section 3 (Pending Payment Summary & Regional Distribution) */}
-      {renderSectionPage(sectionsData[2], 3)}
-
-      {/* PAGE 4: Section 4 (New Payment Collection Summary & Regional Distribution) */}
-      {renderSectionPage(sectionsData[3], 4)}
-
-      {/* PAGE 5: Section 5 (Re-Payment Collection Summary & Regional Distribution) */}
-      {renderSectionPage(sectionsData[4], 5)}
-
-      {/* PAGE 6: Section 6 (Total Collection) + Payment Verification & Audit Status */}
-      {renderSectionPage(
-        sectionsData[5],
-        6,
-        renderPaymentVerificationSection(),
-      )}
-
-      {/* PAGES 7+: Master Counsellor Financial Performance Matrix (All Users x All 6 Metrics) */}
-      {masterPageChunks.map((chunkUsers, idx) =>
-        renderMasterMatrixPage(chunkUsers, idx),
+      {pagesList.map((pageEl, idx) =>
+        React.cloneElement(pageEl, {
+          children: (
+            <>
+              {pageEl.props.children}
+              {renderPageFooter(idx + 1, totalPages)}
+            </>
+          ),
+        }),
       )}
     </>
   );
@@ -2534,6 +2882,7 @@ export default function AccountsReport({
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [activeTab, setActiveTab] = useState("summary"); // "summary" | "detailed"
 
   // Backend API Data State (Only fields from API response)
   const [reportData, setReportData] = useState({
@@ -2653,32 +3002,86 @@ export default function AccountsReport({
 
       setAccountsUsers(sale_downlines);
 
+      const resolvedUsers =
+        overrides.user_ids !== undefined
+          ? overrides.user_ids
+          : selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
+            ? selectedUserIdRef.current
+            : [];
+
       fetchAccountsData({
         startDate: startDate,
         endDate: endDate,
         regionId: regionId,
         branchId: branchId,
-        user_ids:
-          selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
-            ? selectedUserIdRef.current
-            : [],
+        user_ids: resolvedUsers,
         convenienceFeesType: convenienceFees,
       });
     } catch (error) {
       console.log("get accounts users error", error);
       setAccountsUsers([]);
+      const resolvedUsers =
+        overrides.user_ids !== undefined
+          ? overrides.user_ids
+          : selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
+            ? selectedUserIdRef.current
+            : [];
       fetchAccountsData({
         startDate: startDate,
         endDate: endDate,
         regionId: regionId,
         branchId: branchId,
-        user_ids:
-          selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
-            ? selectedUserIdRef.current
-            : [],
+        user_ids: resolvedUsers,
         convenienceFeesType: convenienceFees,
       });
     }
+  };
+
+  const handleSwitchTab = (nextTab, updatedFilters = null) => {
+    if (nextTab === "summary" && updatedFilters) {
+      const nextDates =
+        Array.isArray(updatedFilters.selectedDates) &&
+        updatedFilters.selectedDates.length === 2
+          ? updatedFilters.selectedDates
+          : selectedDates;
+      const nextConv =
+        updatedFilters.convenienceFeesType || convenienceFeesType;
+      const nextReg =
+        updatedFilters.selectedRegionId !== undefined
+          ? updatedFilters.selectedRegionId
+          : selectedRegionId;
+      const nextBranch =
+        updatedFilters.selectedBranchId !== undefined
+          ? updatedFilters.selectedBranchId
+          : selectedBranchId;
+      const nextUsers = Array.isArray(updatedFilters.selectedUserId)
+        ? updatedFilters.selectedUserId
+        : [];
+
+      setSelectedDates(nextDates);
+      setConvenienceFeesType(nextConv);
+      setSelectedRegionId(nextReg);
+      setSelectedBranchId(nextBranch);
+      selectedUserIdRef.current = nextUsers;
+      prevSelectedUserIdRef.current = JSON.stringify(nextUsers);
+      setSelectedUserId(nextUsers);
+
+      if (nextReg) {
+        getBranchesData(nextReg);
+      } else {
+        setFilterBranchOptions([]);
+      }
+
+      fetchAccountsUsersData({
+        startDate: nextDates?.[0],
+        endDate: nextDates?.[1],
+        regionId: nextReg,
+        branchId: nextBranch,
+        convenienceFeesType: nextConv,
+        user_ids: nextUsers,
+      });
+    }
+    setActiveTab(nextTab);
   };
 
   // Fetch report counts from backend API
@@ -3709,10 +4112,13 @@ export default function AccountsReport({
 
     try {
       setIsExporting(true);
-      CommonMessage("info", "Generating high-resolution Accounts PDF report...");
+      CommonMessage(
+        "info",
+        "Generating high-resolution Accounts PDF report...",
+      );
 
       // Small delay to allow state and DOM to mount export template
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 120));
 
       if (document.fonts) {
         await document.fonts.ready;
@@ -3730,32 +4136,47 @@ export default function AccountsReport({
 
       const pdf = new jsPDF({
         orientation: "portrait",
-        unit: "mm",
+        unit: "pt",
         format: "a4",
         compress: true,
       });
+      const pdfW = pdf.internal.pageSize.getWidth();
+      const pdfH = pdf.internal.pageSize.getHeight();
 
       for (let i = 0; i < pageElements.length; i++) {
         const pageEl = pageElements[i];
         const canvas = await html2canvas(pageEl, {
-          scale: 2,
-          useCORS: true,
-          allowTaint: true,
-          backgroundColor: "#ffffff",
+          scale: 1.5,
+          useCORS: false,
           logging: false,
-          width: 1120,
-          height: 1584,
-          windowWidth: 1120,
-          windowHeight: 1584,
+          backgroundColor: "#ffffff",
+          windowWidth: 840,
+          removeContainer: true,
+          ignoreElements: (el) => {
+            if (!el || !el.classList) return false;
+            if (el.classList.contains("accounts-pdf-page") && el !== pageEl) {
+              return true;
+            }
+            if (el.classList.contains("presales_printable_content")) {
+              return true;
+            }
+            if (
+              el.classList.contains("ant-layout-sider") ||
+              el.classList.contains("ant-layout-header")
+            ) {
+              return true;
+            }
+            return false;
+          },
         });
 
-        const imgData = canvas.toDataURL("image/jpeg", 0.95);
+        const imgData = canvas.toDataURL("image/jpeg", 0.85);
 
         if (i > 0) {
           pdf.addPage("a4", "portrait");
         }
 
-        pdf.addImage(imgData, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
       }
 
       const filename = `Accounts_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
@@ -4127,12 +4548,27 @@ export default function AccountsReport({
     },
   ];
 
+  if (activeTab === "detailed") {
+    return (
+      <AccountsDetailsReport
+        onBack={onBack}
+        onSwitchTab={handleSwitchTab}
+        summaryStartAndEndDate={selectedDates}
+        roleIds={roleIds}
+        initialConvenienceFees={convenienceFeesType}
+        initialRegionId={selectedRegionId}
+        initialBranchId={selectedBranchId}
+        initialSelectedUsers={selectedUserId}
+      />
+    );
+  }
+
   return (
     <div className="presales_report_wrapper">
       {/* ====================================================================
           1. Header Bar (Back button, Title, Subtitle, Download, Refresh)
           ==================================================================== */}
-      <div className="presales_header_card">
+      <div className="presales_header_card" style={{ marginBottom: 14 }}>
         <div className="presales_header_left">
           {onBack && (
             <Tooltip placement="top" title="Back to Summary">
@@ -4197,6 +4633,28 @@ export default function AccountsReport({
             </Button>
           </Tooltip>
         </div>
+      </div>
+
+      {/* ====================================================================
+          Accounts Top-Level Tabs: Summary | Detailed
+          ==================================================================== */}
+      <div className="accounts_main_tabs_bar">
+        <button
+          type="button"
+          className="accounts_main_tab_btn active"
+          onClick={() => setActiveTab("summary")}
+        >
+          <FiBarChart2 size={15} />
+          <span>Summary</span>
+        </button>
+        <button
+          type="button"
+          className="accounts_main_tab_btn"
+          onClick={() => setActiveTab("detailed")}
+        >
+          <FiFileText size={15} />
+          <span>Detailed</span>
+        </button>
       </div>
 
       {/* ====================================================================
@@ -4329,10 +4787,7 @@ export default function AccountsReport({
       {isLoading ? (
         <AccountsReportSkeleton />
       ) : (
-        <div
-          ref={reportContentRef}
-          className="presales_printable_content"
-        >
+        <div ref={reportContentRef} className="presales_printable_content">
           {/* ====================================================================
               Accounts Analytics & Regional Distribution Sections (6 Metrics)
               1. Sale Volume Summary & Regional Distribution
@@ -4600,14 +5055,14 @@ export default function AccountsReport({
         ref={pdfExportRef}
         style={{
           position: "fixed",
+          left: "-99999px",
           top: 0,
-          left: 0,
-          width: "1120px",
-          zIndex: -9999,
-          pointerEvents: "none",
-          visibility: isExporting ? "visible" : "hidden",
-          opacity: isExporting ? 1 : 0,
+          width: 800,
           background: "#ffffff",
+          zIndex: -1,
+          pointerEvents: "none",
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
         {isExporting && (
