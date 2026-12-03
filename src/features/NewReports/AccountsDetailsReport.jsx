@@ -1154,6 +1154,10 @@ export default function AccountsDetailsReport({
       overrides.convenienceFeesType !== undefined
         ? overrides.convenienceFeesType
         : convenienceFeesType;
+    const regionId =
+      overrides.regionId !== undefined ? overrides.regionId : selectedRegionId;
+    const branchId =
+      overrides.branchId !== undefined ? overrides.branchId : selectedBranchId;
     const users =
       overrides.user_ids !== undefined
         ? overrides.user_ids
@@ -1165,6 +1169,8 @@ export default function AccountsDetailsReport({
         ? moment(startDate).format("YYYY-MM-DD")
         : undefined,
       end_date: endDate ? moment(endDate).format("YYYY-MM-DD") : undefined,
+      ...(regionId && { region_id: regionId }),
+      ...(branchId && { branch_id: branchId }),
       user_ids: Array.isArray(users) && users.length >= 1 ? users : [],
       convenience_fees_type: conv,
     };
@@ -1209,6 +1215,8 @@ export default function AccountsDetailsReport({
       startDate: initDates[0],
       endDate: initDates[1],
       convenienceFeesType: initialConvenienceFees || "Yes",
+      regionId: initReg,
+      branchId: initialBranchId || null,
       user_ids: initialSelectedUsers || [],
     });
   }, []);
@@ -1242,6 +1250,8 @@ export default function AccountsDetailsReport({
       startDate: defaultDates[0],
       endDate: defaultDates[1],
       convenienceFeesType: "Yes",
+      regionId: roleConfig.regionId,
+      branchId: null,
       user_ids: [],
     });
   };
@@ -2949,6 +2959,11 @@ export default function AccountsDetailsReport({
                       } else {
                         setFilterBranchOptions([]);
                       }
+                      fetchDetailsData({
+                        regionId: value,
+                        branchId: null,
+                        user_ids: [],
+                      });
                     }}
                     value={selectedRegionId}
                     disableClearable={isRegionDisabled}
@@ -2970,6 +2985,11 @@ export default function AccountsDetailsReport({
                       selectedUserIdRef.current = [];
                       setSelectedUserId([]);
                       fetchUsersDropdown(selectedRegionId, value);
+                      fetchDetailsData({
+                        regionId: selectedRegionId,
+                        branchId: value,
+                        user_ids: [],
+                      });
                     }}
                     value={selectedBranchId}
                     disableClearable={false}

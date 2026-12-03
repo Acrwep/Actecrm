@@ -1007,6 +1007,7 @@ function AccountsRegionalSection({
 // ---------------------------------------------------------------------------
 function AccountsPdfExportTemplate({
   reportData,
+  verificationReportData = null,
   accountsAnalytics,
   selectedDates,
   convenienceFeesType,
@@ -2269,9 +2270,16 @@ function AccountsPdfExportTemplate({
   // ---------------------------------------------------------------------------
   // SECTION 7: Payment Verification & Audit Status (Dedicated Separate Page)
   // ---------------------------------------------------------------------------
-  const verifiedAmt = Math.round(Number(reportData.verified || 0));
-  const needVerifyAmt = Math.round(Number(reportData.need_to_verify || 0));
-  const rejectedAmt = Math.round(Number(reportData.rejected || 0));
+  const activeVerificationSource = verificationReportData || reportData;
+  const verifiedAmt = Math.round(
+    Number(activeVerificationSource.verified || 0),
+  );
+  const needVerifyAmt = Math.round(
+    Number(activeVerificationSource.need_to_verify || 0),
+  );
+  const rejectedAmt = Math.round(
+    Number(activeVerificationSource.rejected || 0),
+  );
   const totalVerificationPool = verifiedAmt + needVerifyAmt + rejectedAmt;
   const totalVerificationDailyAvg =
     Math.round(Number(accountsAnalytics.verifiedDailyAvg || 0)) +
@@ -2907,6 +2915,8 @@ export default function AccountsReport({
     region_branches_usersCounts: [],
     accounts_region_reports: [],
   });
+  const [globalReportData, setGlobalReportData] = useState(null);
+  const globalReportCacheRef = useRef({ cacheKey: "", data: null });
 
   // Synchronize ref with selectedUserId
   useEffect(() => {
@@ -3122,88 +3132,133 @@ export default function AccountsReport({
           ? user_ids
           : [];
 
+    const startFmt = startDate
+      ? moment(startDate).format("YYYY-MM-DD")
+      : selectedDates?.[0]
+        ? moment(selectedDates[0]).format("YYYY-MM-DD")
+        : undefined;
+    const endFmt = endDate
+      ? moment(endDate).format("YYYY-MM-DD")
+      : selectedDates?.[1]
+        ? moment(selectedDates[1]).format("YYYY-MM-DD")
+        : undefined;
+
     const payload = {
-      start_date: startDate
-        ? moment(startDate).format("YYYY-MM-DD")
-        : selectedDates?.[0]
-          ? moment(selectedDates[0]).format("YYYY-MM-DD")
-          : undefined,
-      end_date: endDate
-        ? moment(endDate).format("YYYY-MM-DD")
-        : selectedDates?.[1]
-          ? moment(selectedDates[1]).format("YYYY-MM-DD")
-          : undefined,
-      // NOTE: region_id and branch_id are purposely not passed so that all regions/branches data is returned
+      start_date: startFmt,
+      end_date: endFmt,
+      ...(regionId && { region_id: regionId }),
+      ...(branchId && { branch_id: branchId }),
       user_ids: activeSelectedUsers,
       convenience_fees_type: convenienceFees,
     };
 
+    const mapApiResponse = (apiData) => ({
+      sale_volume:
+        Number(
+          apiData.sale_volume_new?.total !== undefined
+            ? apiData.sale_volume_new.total
+            : apiData.sale_volume,
+        ) || 0,
+      gst_amount: Number(apiData.gst_amount) || 0,
+      course_fees: Number(apiData.course_fees) || 0,
+      collection:
+        Number(
+          apiData.collection_new?.total !== undefined
+            ? apiData.collection_new.total
+            : apiData.collection,
+        ) || 0,
+      total_collection:
+        Number(
+          apiData.total_collection_new?.total !== undefined
+            ? apiData.total_collection_new.total
+            : apiData.total_collection,
+        ) || 0,
+      new_payment_collection:
+        Number(
+          apiData.new_payment_new?.total !== undefined
+            ? apiData.new_payment_new.total
+            : apiData.new_payment || apiData.new_payment_collection,
+        ) || 0,
+      re_payment_collection:
+        Number(
+          apiData.re_payment_new?.total !== undefined
+            ? apiData.re_payment_new.total
+            : apiData.re_payment || apiData.re_payment_collection,
+        ) || 0,
+      pending_payment:
+        Number(
+          apiData.pending_payment_new?.total !== undefined
+            ? apiData.pending_payment_new.total
+            : apiData.pending_payment,
+        ) || 0,
+      need_to_verify: Number(apiData.need_to_verify) || 0,
+      verified: Number(apiData.verified) || 0,
+      rejected: Number(apiData.rejected) || 0,
+      admission_total: Number(apiData.admission_total) || 0,
+      sale_volume_new: apiData.sale_volume_new || null,
+      total_collection_new: apiData.total_collection_new || null,
+      pending_payment_new: apiData.pending_payment_new || null,
+      new_payment_new: apiData.new_payment_new || null,
+      re_payment_new: apiData.re_payment_new || null,
+      collection_new: apiData.collection_new || null,
+      region_branches_usersCounts: Array.isArray(
+        apiData.region_branches_usersCounts,
+      )
+        ? apiData.region_branches_usersCounts
+        : [],
+      accounts_region_reports: Array.isArray(apiData.accounts_region_reports)
+        ? apiData.accounts_region_reports
+        : [],
+    });
+
+    const baseCacheKey = `${startFmt || ""}|${endFmt || ""}|${convenienceFees}|${JSON.stringify(activeSelectedUsers)}`;
+    const needsGlobalFetch =
+      Boolean(regionId || branchId) &&
+      globalReportCacheRef.current.cacheKey !== baseCacheKey;
+
     try {
-      const response = await getAccountsReportsCounts(payload);
+      const filteredPromise = getAccountsReportsCounts(payload);
+      const globalPromise = needsGlobalFetch
+        ? getAccountsReportsCounts({
+            start_date: startFmt,
+            end_date: endFmt,
+            user_ids: activeSelectedUsers,
+            convenience_fees_type: convenienceFees,
+          }).catch(() => null)
+        : Promise.resolve(null);
+
+      const [response, globalRes] = await Promise.all([
+        filteredPromise,
+        globalPromise,
+      ]);
       const apiData =
         response?.data?.data || response?.data?.result || response?.data || {};
 
       if (apiData) {
-        setReportData({
-          sale_volume:
-            Number(
-              apiData.sale_volume_new?.total !== undefined
-                ? apiData.sale_volume_new.total
-                : apiData.sale_volume,
-            ) || 0,
-          gst_amount: Number(apiData.gst_amount) || 0,
-          course_fees: Number(apiData.course_fees) || 0,
-          collection:
-            Number(
-              apiData.collection_new?.total !== undefined
-                ? apiData.collection_new.total
-                : apiData.collection,
-            ) || 0,
-          total_collection:
-            Number(
-              apiData.total_collection_new?.total !== undefined
-                ? apiData.total_collection_new.total
-                : apiData.total_collection,
-            ) || 0,
-          new_payment_collection:
-            Number(
-              apiData.new_payment_new?.total !== undefined
-                ? apiData.new_payment_new.total
-                : apiData.new_payment || apiData.new_payment_collection,
-            ) || 0,
-          re_payment_collection:
-            Number(
-              apiData.re_payment_new?.total !== undefined
-                ? apiData.re_payment_new.total
-                : apiData.re_payment || apiData.re_payment_collection,
-            ) || 0,
-          pending_payment:
-            Number(
-              apiData.pending_payment_new?.total !== undefined
-                ? apiData.pending_payment_new.total
-                : apiData.pending_payment,
-            ) || 0,
-          need_to_verify: Number(apiData.need_to_verify) || 0,
-          verified: Number(apiData.verified) || 0,
-          rejected: Number(apiData.rejected) || 0,
-          admission_total: Number(apiData.admission_total) || 0,
-          sale_volume_new: apiData.sale_volume_new || null,
-          total_collection_new: apiData.total_collection_new || null,
-          pending_payment_new: apiData.pending_payment_new || null,
-          new_payment_new: apiData.new_payment_new || null,
-          re_payment_new: apiData.re_payment_new || null,
-          collection_new: apiData.collection_new || null,
-          region_branches_usersCounts: Array.isArray(
-            apiData.region_branches_usersCounts,
-          )
-            ? apiData.region_branches_usersCounts
-            : [],
-          accounts_region_reports: Array.isArray(
-            apiData.accounts_region_reports,
-          )
-            ? apiData.accounts_region_reports
-            : [],
-        });
+        const mappedFiltered = mapApiResponse(apiData);
+        setReportData(mappedFiltered);
+
+        if (!regionId && !branchId) {
+          globalReportCacheRef.current = {
+            cacheKey: baseCacheKey,
+            data: mappedFiltered,
+          };
+          setGlobalReportData(mappedFiltered);
+        } else if (globalRes) {
+          const gApiData =
+            globalRes?.data?.data ||
+            globalRes?.data?.result ||
+            globalRes?.data ||
+            {};
+          if (gApiData && Object.keys(gApiData).length > 0) {
+            const mappedGlobal = mapApiResponse(gApiData);
+            globalReportCacheRef.current = {
+              cacheKey: baseCacheKey,
+              data: mappedGlobal,
+            };
+            setGlobalReportData(mappedGlobal);
+          }
+        }
       }
     } catch (error) {
       console.log("get accounts reports error", error);
@@ -3298,55 +3353,59 @@ export default function AccountsReport({
   // ---------------------------------------------------------------------------
   const DAILY_COLLECTION_TARGET = 300000; // ₹3,00,000 (3L) per day
 
+  const metricsReportData = globalReportData || reportData;
+
   const accountsAnalytics = useMemo(() => {
     const saleVolume = Math.round(
       Number(
-        reportData.sale_volume_new?.total !== undefined
-          ? reportData.sale_volume_new.total
-          : reportData.sale_volume,
+        metricsReportData.sale_volume_new?.total !== undefined
+          ? metricsReportData.sale_volume_new.total
+          : metricsReportData.sale_volume,
       ) || 0,
     );
-    const gstAmount = Math.round(Number(reportData.gst_amount) || 0);
-    const courseFees = Math.round(Number(reportData.course_fees) || 0);
+    const gstAmount = Math.round(Number(metricsReportData.gst_amount) || 0);
+    const courseFees = Math.round(Number(metricsReportData.course_fees) || 0);
     const collection = Math.round(
       Number(
-        reportData.collection_new?.total !== undefined
-          ? reportData.collection_new.total
-          : reportData.collection,
+        metricsReportData.collection_new?.total !== undefined
+          ? metricsReportData.collection_new.total
+          : metricsReportData.collection,
       ) || 0,
     );
     const totalCollection = Math.round(
       Number(
-        reportData.total_collection_new?.total !== undefined
-          ? reportData.total_collection_new.total
-          : reportData.total_collection,
+        metricsReportData.total_collection_new?.total !== undefined
+          ? metricsReportData.total_collection_new.total
+          : metricsReportData.total_collection,
       ) || 0,
     );
     const newPaymentCollection = Math.round(
       Number(
-        reportData.new_payment_new?.total !== undefined
-          ? reportData.new_payment_new.total
-          : reportData.new_payment || reportData.new_payment_collection,
+        metricsReportData.new_payment_new?.total !== undefined
+          ? metricsReportData.new_payment_new.total
+          : metricsReportData.new_payment ||
+              metricsReportData.new_payment_collection,
       ) || 0,
     );
     const rePaymentCollection = Math.round(
       Number(
-        reportData.re_payment_new?.total !== undefined
-          ? reportData.re_payment_new.total
-          : reportData.re_payment || reportData.re_payment_collection,
+        metricsReportData.re_payment_new?.total !== undefined
+          ? metricsReportData.re_payment_new.total
+          : metricsReportData.re_payment ||
+              metricsReportData.re_payment_collection,
       ) || 0,
     );
     const pendingPayment = Math.round(
       Number(
-        reportData.pending_payment_new?.total !== undefined
-          ? reportData.pending_payment_new.total
-          : reportData.pending_payment,
+        metricsReportData.pending_payment_new?.total !== undefined
+          ? metricsReportData.pending_payment_new.total
+          : metricsReportData.pending_payment,
       ) || 0,
     );
     const needToVerify = Math.round(Number(reportData.need_to_verify) || 0);
     const verified = Math.round(Number(reportData.verified) || 0);
     const rejected = Math.round(Number(reportData.rejected) || 0);
-    const admissionTotal = Number(reportData.admission_total) || 0;
+    const admissionTotal = Number(metricsReportData.admission_total) || 0;
 
     // Inclusive calendar days difference calculation
     const startDate = selectedDates?.[0]
@@ -3475,7 +3534,7 @@ export default function AccountsReport({
       pendingRatioNum: Math.min(100, Math.max(0, pendingRatioNum)),
       verifyRatioNum: Math.min(100, Math.max(0, verifyRatioNum)),
     };
-  }, [reportData, selectedDates]);
+  }, [reportData, metricsReportData, selectedDates]);
 
   // ---------------------------------------------------------------------------
   // Dynamic Regional / Branch Cards Builder for the 6 Accounts Metrics
@@ -3495,21 +3554,21 @@ export default function AccountsReport({
       (metricKey === "re_payment_collection" ? "re_payment_new" : "");
 
     const newMetricData =
-      reportData?.[resolvedNewKey] ||
-      reportData?.[`${metricKey}_new`] ||
+      metricsReportData?.[resolvedNewKey] ||
+      metricsReportData?.[`${metricKey}_new`] ||
       (metricKey === "new_payment_collection"
-        ? reportData?.new_payment_new
+        ? metricsReportData?.new_payment_new
         : null) ||
       (metricKey === "re_payment_collection"
-        ? reportData?.re_payment_new
+        ? metricsReportData?.re_payment_new
         : null);
 
     // Check if API has returned regional data for this metric
     const rawRegions =
       newMetricData?.user_customer_counts ||
-      reportData?.[`${metricKey}_regions`] ||
-      reportData?.region_branches_usersCounts ||
-      reportData?.accounts_region_reports;
+      metricsReportData?.[`${metricKey}_regions`] ||
+      metricsReportData?.region_branches_usersCounts ||
+      metricsReportData?.accounts_region_reports;
 
     let apiRegions =
       Array.isArray(rawRegions) && rawRegions.length > 0
@@ -3670,7 +3729,7 @@ export default function AccountsReport({
     let overallCustomerCount = 0;
     if (isSaleVolume) {
       overallCustomerCount =
-        Number(reportData.admission_total) ||
+        Number(metricsReportData.admission_total) ||
         apiRegions.reduce((sum, reg) => {
           const c =
             Number(
@@ -4008,9 +4067,9 @@ export default function AccountsReport({
       themeColor: "#4f46e5",
       totalAmount: Math.round(
         Number(
-          reportData.sale_volume_new?.total !== undefined
-            ? reportData.sale_volume_new.total
-            : reportData.sale_volume,
+          metricsReportData.sale_volume_new?.total !== undefined
+            ? metricsReportData.sale_volume_new.total
+            : metricsReportData.sale_volume,
         ) || 0,
       ),
     },
@@ -4025,9 +4084,9 @@ export default function AccountsReport({
       themeColor: "#059669",
       totalAmount: Math.round(
         Number(
-          reportData.collection_new?.total !== undefined
-            ? reportData.collection_new.total
-            : reportData.collection,
+          metricsReportData.collection_new?.total !== undefined
+            ? metricsReportData.collection_new.total
+            : metricsReportData.collection,
         ) || 0,
       ),
     },
@@ -4042,9 +4101,9 @@ export default function AccountsReport({
       themeColor: "#dc2626",
       totalAmount: Math.round(
         Number(
-          reportData.pending_payment_new?.total !== undefined
-            ? reportData.pending_payment_new.total
-            : reportData.pending_payment,
+          metricsReportData.pending_payment_new?.total !== undefined
+            ? metricsReportData.pending_payment_new.total
+            : metricsReportData.pending_payment,
         ) || 0,
       ),
     },
@@ -4059,9 +4118,10 @@ export default function AccountsReport({
       themeColor: "#0284c7",
       totalAmount: Math.round(
         Number(
-          reportData.new_payment_new?.total !== undefined
-            ? reportData.new_payment_new.total
-            : reportData.new_payment_collection || reportData.new_payment,
+          metricsReportData.new_payment_new?.total !== undefined
+            ? metricsReportData.new_payment_new.total
+            : metricsReportData.new_payment_collection ||
+                metricsReportData.new_payment,
         ) || 0,
       ),
     },
@@ -4076,9 +4136,10 @@ export default function AccountsReport({
       themeColor: "#ea580c",
       totalAmount: Math.round(
         Number(
-          reportData.re_payment_new?.total !== undefined
-            ? reportData.re_payment_new.total
-            : reportData.re_payment_collection || reportData.re_payment,
+          metricsReportData.re_payment_new?.total !== undefined
+            ? metricsReportData.re_payment_new.total
+            : metricsReportData.re_payment_collection ||
+                metricsReportData.re_payment,
         ) || 0,
       ),
     },
@@ -4093,9 +4154,9 @@ export default function AccountsReport({
       themeColor: "#059669",
       totalAmount: Math.round(
         Number(
-          reportData.total_collection_new?.total !== undefined
-            ? reportData.total_collection_new.total
-            : reportData.total_collection,
+          metricsReportData.total_collection_new?.total !== undefined
+            ? metricsReportData.total_collection_new.total
+            : metricsReportData.total_collection,
         ) || 0,
       ),
     },
@@ -4299,14 +4360,16 @@ export default function AccountsReport({
           ]);
           const totalVol = Math.round(
             Number(
-              reportData.sale_volume_new?.total !== undefined
-                ? reportData.sale_volume_new.total
+              metricsReportData.sale_volume_new?.total !== undefined
+                ? metricsReportData.sale_volume_new.total
                 : accountsAnalytics.saleVolume,
             ) || 0,
           );
           const totalCust =
-            Number(reportData.admission_total) ||
-            (reportData.sale_volume_new?.user_customer_counts || []).reduce(
+            Number(metricsReportData.admission_total) ||
+            (
+              metricsReportData.sale_volume_new?.user_customer_counts || []
+            ).reduce(
               (sum, r) =>
                 sum + (Number(r.total_customer_count || r.customer_count) || 0),
               0,
@@ -5067,7 +5130,8 @@ export default function AccountsReport({
       >
         {isExporting && (
           <AccountsPdfExportTemplate
-            reportData={reportData}
+            reportData={metricsReportData}
+            verificationReportData={reportData}
             accountsAnalytics={accountsAnalytics}
             selectedDates={selectedDates}
             convenienceFeesType={convenienceFeesType}
