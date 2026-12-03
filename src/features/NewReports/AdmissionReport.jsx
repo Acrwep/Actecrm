@@ -78,6 +78,1932 @@ const INITIAL_ADMISSION_REPORT_DATA = {
   region_branches_usersCounts: [],
 };
 
+// ---------------------------------------------------------------------------
+// Dedicated Off-Screen Print Component for Executive Admissions PDF Report
+// Matches AccountsPdfExportTemplate design: 800x1130 A4 pages & structured tables
+// ---------------------------------------------------------------------------
+function AdmissionPdfExportTemplate({
+  admissionReportData,
+  regionalCardsData = [],
+  selectedDates,
+  selectedModeOfTraining,
+  selectedRegionId,
+  selectedBranchId,
+  regionOptions = [],
+  filterBranchOptions = [],
+  courseFilterType = "courseResult",
+}) {
+  const formatPdfCount = (val) => {
+    const num = Math.round(Number(val) || 0);
+    return num.toLocaleString("en-IN");
+  };
+
+  const splitUserLabel = (rawName, rawId) => {
+    const text = String(rawName || "").trim();
+    const sepIdx = text.indexOf(" - ");
+    if (sepIdx > 0) {
+      return {
+        code: text.slice(0, sepIdx).trim(),
+        name: text.slice(sepIdx + 3).trim(),
+      };
+    }
+    return {
+      code: rawId && String(rawId) !== text ? String(rawId) : "-",
+      name: text || "-",
+    };
+  };
+
+  const dateStartStr = selectedDates?.[0]
+    ? moment(selectedDates[0]).format("DD MMM YYYY")
+    : "";
+  const dateEndStr = selectedDates?.[1]
+    ? moment(selectedDates[1]).format("DD MMM YYYY")
+    : "";
+  const dateRangeDisplay =
+    dateStartStr && dateEndStr
+      ? `${dateStartStr} - ${dateEndStr}`
+      : "Current Period";
+
+  const stripDivNum = (title) =>
+    String(title || "")
+      .replace(/^\s*\d+\.\s*/, "")
+      .trim();
+
+  const isSelectedRegHub =
+    selectedRegionId == 3 || String(selectedRegionId).toLowerCase() === "hub";
+  const isBranchMode = Boolean(selectedRegionId && !isSelectedRegHub);
+
+  let selectedRegionName = "";
+  let selectedBranchName = "";
+  if (selectedRegionId) {
+    const regObj = regionOptions.find(
+      (r) =>
+        String(r.value || r.region_id || r.id) === String(selectedRegionId),
+    );
+    selectedRegionName =
+      regObj?.label ||
+      regObj?.region ||
+      regObj?.name ||
+      (selectedRegionId == 3 ? "Hub" : `Region ${selectedRegionId}`);
+  }
+  if (selectedBranchId) {
+    const brObj = filterBranchOptions.find(
+      (b) =>
+        String(b.value || b.branch_id || b.id) === String(selectedBranchId),
+    );
+    selectedBranchName =
+      brObj?.label ||
+      brObj?.branch_name ||
+      brObj?.name ||
+      `Branch ${selectedBranchId}`;
+  }
+
+  let filterBadgeText = "All Regions & Hub";
+  if (selectedRegionName && selectedBranchName && !isSelectedRegHub) {
+    filterBadgeText = `Region: ${selectedRegionName} | Branch: ${selectedBranchName}`;
+  } else if (selectedRegionName) {
+    filterBadgeText = `Region: ${selectedRegionName}`;
+  }
+
+  const formatDivisionHeading = (rawTitle, cardId = "") => {
+    const clean = stripDivNum(rawTitle);
+    const isBranchCard = String(cardId || "").startsWith("branch-");
+    if (isBranchCard && selectedRegionName) {
+      return `${selectedRegionName.toUpperCase()} — ${clean}`;
+    }
+    return clean;
+  };
+
+  const branchCards = regionalCardsData.filter((c) =>
+    String(c.id || "").startsWith("branch-"),
+  );
+  const regionCards = regionalCardsData.filter((c) =>
+    String(c.id || "").startsWith("region-"),
+  );
+  const divisionCards =
+    branchCards.length > 0
+      ? branchCards
+      : regionCards.length > 0
+        ? regionCards
+        : regionalCardsData.filter((c) =>
+            String(c.id || "").startsWith("overall"),
+          );
+
+  // Build consolidated User Performance Ledger list from active cards
+  const getRegionName = (name, id) => {
+    const code = String(id || name || "").toUpperCase();
+    if (code.includes("HUB")) return "Hub";
+    if (code.includes("CHN")) return "Chennai";
+    if (code.includes("BNG")) return "Bangalore";
+    return "Branch";
+  };
+
+  const userBranchMap = {};
+  branchCards.forEach((c) => {
+    const bName = stripDivNum(c.title);
+    (c.users || []).forEach((u) => {
+      const key = u.id || u.name;
+      if (key && !userBranchMap[key]) {
+        userBranchMap[key] = bName;
+      }
+    });
+  });
+  const hasBranchBreakdown = Object.keys(userBranchMap).length > 0;
+
+  const masterUsersMap = {};
+  divisionCards.forEach((srcCard) => {
+    (srcCard?.users || []).forEach((u) => {
+      const key = u.id || u.name;
+      if (!masterUsersMap[key]) {
+        const parsed = splitUserLabel(u.name, u.id);
+        masterUsersMap[key] = {
+          id: key,
+          view_user_id: parsed.code,
+          user_name: parsed.name,
+          rawName: u.name,
+          divisionName: userBranchMap[key] || getRegionName(u.name, u.id),
+          admissions: 0,
+        };
+      }
+      masterUsersMap[key].admissions += Math.round(Number(u.count || 0));
+    });
+  });
+
+  const masterUsersList = Object.values(masterUsersMap).sort(
+    (a, b) => (b.admissions || 0) - (a.admissions || 0),
+  );
+  const totalMasterAdmissions = masterUsersList.reduce(
+    (sum, u) => sum + (u.admissions || 0),
+    0,
+  );
+
+  const PAGE_STYLE = {
+    width: 800,
+    height: 1130,
+    padding: "32px 36px",
+    background: "#ffffff",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    fontFamily:
+      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    color: "#0f172a",
+  };
+
+  const renderPageHeader = (
+    title,
+    subtitle = null,
+    accentColor = "#4f46e5",
+  ) => (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-end",
+        borderBottom: `2px solid ${accentColor}`,
+        paddingBottom: 8,
+        marginBottom: 14,
+      }}
+    >
+      <div>
+        <h2
+          style={{
+            margin: 0,
+            fontSize: 16,
+            fontWeight: 800,
+            color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+          }}
+        >
+          {title}
+        </h2>
+        {subtitle && (
+          <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
+            {subtitle}
+          </div>
+        )}
+      </div>
+      <div
+        style={{
+          textAlign: "right",
+          fontSize: 9.5,
+          color: "#475569",
+          lineHeight: 1.4,
+        }}
+      >
+        <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+          {dateRangeDisplay}
+        </div>
+        <div>
+          Mode: {selectedModeOfTraining || "All Modes"} • {filterBadgeText}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPageFooter = (pageNum, totalPages) => (
+    <div
+      style={{
+        borderTop: "1px solid #e2e8f0",
+        paddingTop: 6,
+        fontSize: 9,
+        color: "#94a3b8",
+        display: "flex",
+        justifyContent: "space-between",
+      }}
+    >
+      <span>ACTE CRM Admissions Summary Report</span>
+      <span>
+        Page {pageNum} of {totalPages}
+      </span>
+    </div>
+  );
+
+  const pagesList = [];
+
+  const totalAdm = Number(admissionReportData.totalAdmissions) || 0;
+  const classroomAdm = Number(admissionReportData.directWalkinAdmissions) || 0;
+  const onlineAdm = Number(admissionReportData.onlineAdmissions) || 0;
+  const totalLeads = Number(admissionReportData.totalQualifiedLeads) || 0;
+  const classroomShare =
+    totalAdm > 0 ? `${((classroomAdm / totalAdm) * 100).toFixed(1)}%` : "0.0%";
+  const onlineShare =
+    totalAdm > 0 ? `${((onlineAdm / totalAdm) * 100).toFixed(1)}%` : "0.0%";
+
+  const overallCard =
+    regionalCardsData.find((c) => String(c.id || "").startsWith("overall")) ||
+    regionalCardsData[0];
+  const topOverallUser = overallCard?.users?.[0];
+  const topCourse = admissionReportData.topCourses?.[0];
+
+  // ---------------------------------------------------------------------------
+  // PAGE 1: Executive Overview (4 KPI Cards + Metrics Overview + Division Totals)
+  // ---------------------------------------------------------------------------
+  const overviewMetricRows = [
+    {
+      label: "Total Admissions",
+      count: totalAdm,
+      avg: `${admissionReportData.dailyAverage || 0} / day`,
+      share: `${admissionReportData.netConversionRate || 0}% Conv.`,
+      topName: topOverallUser?.name || "-",
+      topCount: topOverallUser ? topOverallUser.count : "-",
+      color: "#059669",
+    },
+    {
+      label: "Direct Walk-In (Classroom)",
+      count: classroomAdm,
+      avg: `${admissionReportData.walkinDailyAverage || 0} / day`,
+      share: `${classroomShare} of Adm.`,
+      topName: topCourse?.course || "-",
+      topCount: topCourse ? topCourse.count : "-",
+      color: "#4f46e5",
+    },
+    {
+      label: "Online Mode Admissions",
+      count: onlineAdm,
+      avg: `${admissionReportData.onlineDailyAverage || 0} / day`,
+      share: `${onlineShare} of Adm.`,
+      topName: admissionReportData.leadSources?.[0]?.name || "-",
+      topCount:
+        admissionReportData.leadSources?.[0]?.count !== undefined
+          ? admissionReportData.leadSources[0].count
+          : "-",
+      color: "#0284c7",
+    },
+    {
+      label: "Total Qualified Leads",
+      count: totalLeads,
+      avg: `${admissionReportData.netConversionRate || 0}% Conversion`,
+      share: `${totalAdm} / ${totalLeads}`,
+      topName: admissionReportData.leadSubSources?.[0]?.name || "-",
+      topCount:
+        admissionReportData.leadSubSources?.[0]?.count !== undefined
+          ? admissionReportData.leadSubSources[0].count
+          : "-",
+      color: "#7c3aed",
+    },
+  ];
+
+  pagesList.push(
+    <div key="pdf-overview" className="accounts-pdf-page" style={PAGE_STYLE}>
+      <div>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            borderBottom: "2px solid #4f46e5",
+            paddingBottom: 10,
+            marginBottom: 14,
+          }}
+        >
+          <div>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: 18,
+                fontWeight: 800,
+                color: "#1e1b4b",
+              }}
+            >
+              ADMISSIONS SUMMARY REPORT
+            </h2>
+            <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+              Executive Enrollment Performance & Regional Summary
+            </div>
+          </div>
+          <div
+            style={{
+              textAlign: "right",
+              fontSize: 10.5,
+              color: "#475569",
+            }}
+          >
+            <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+              {dateRangeDisplay}
+            </div>
+            <div>
+              Mode: {selectedModeOfTraining || "All Modes"} • {filterBadgeText}
+            </div>
+          </div>
+        </div>
+
+        {/* 4 KPI Cards */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 8,
+            marginBottom: 16,
+          }}
+        >
+          {[
+            {
+              label: "TOTAL ADMISSIONS",
+              val: formatPdfCount(totalAdm),
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+            {
+              label: "CONVERSION RATE",
+              val: `${admissionReportData.netConversionRate || 0}%`,
+              color: "#4f46e5",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "DIRECT WALK-IN",
+              val: formatPdfCount(classroomAdm),
+              color: "#0284c7",
+              bg: "#f0f9ff",
+            },
+            {
+              label: "ONLINE ADMISSIONS",
+              val: formatPdfCount(onlineAdm),
+              color: "#7c3aed",
+              bg: "#faf5ff",
+            },
+          ].map((k) => (
+            <div
+              key={k.label}
+              style={{
+                background: k.bg,
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 8.5,
+                  fontWeight: 700,
+                  color: "#475569",
+                }}
+              >
+                {k.label}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: k.color,
+                  marginTop: 2,
+                }}
+              >
+                {k.val}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Table 1: Admission Metrics Overview */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Admission Metrics Overview
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+            marginBottom: 18,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "26%" }}
+              >
+                Metric Section
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "14%" }}
+              >
+                Count
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "18%",
+                }}
+              >
+                Daily Avg / Rate
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "16%",
+                }}
+              >
+                Benchmark / Share
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "16%" }}
+              >
+                Top Highlight
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "10%" }}
+              >
+                Value
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {overviewMetricRows.map((row, idx) => (
+              <tr
+                key={row.label}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  {row.label}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    color: row.color,
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatPdfCount(row.count)}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    color: "#475569",
+                  }}
+                >
+                  {row.avg}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    color: "#475569",
+                  }}
+                >
+                  {row.share}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    color: "#1e293b",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {row.topName}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    fontWeight: 600,
+                  }}
+                >
+                  {typeof row.topCount === "number"
+                    ? formatPdfCount(row.topCount)
+                    : row.topCount}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* Table 2: Division Totals Summary */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          {isBranchMode
+            ? `Branch Totals Summary — ${selectedRegionName}${selectedBranchName ? ` (${selectedBranchName})` : ""}`
+            : "Region Totals Summary"}
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "26%" }}
+              >
+                {isBranchMode ? "Region / Branch" : "Region Name"}
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Admissions
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "20%",
+                }}
+              >
+                Share / Rate
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "24%" }}
+              >
+                Top Performer
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "14%" }}
+              >
+                Top Count
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {regionalCardsData.map((card, idx) => {
+              const isOverall =
+                String(card.id || "").startsWith("overall") ||
+                (Boolean(selectedBranchId) &&
+                  String(card.id || "").startsWith("region-"));
+              const topUser = card.users?.[0];
+              return (
+                <tr
+                  key={card.id || idx}
+                  style={{
+                    background: isOverall
+                      ? "#f5f3ff"
+                      : idx % 2 === 0
+                        ? "#ffffff"
+                        : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                    fontWeight: isOverall ? 700 : 400,
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      fontWeight: 700,
+                      color: isOverall ? "#4338ca" : "#0f172a",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {stripDivNum(card.title)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "right",
+                      color: "#059669",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatPdfCount(card.totalAdmissions)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "center",
+                      color: "#475569",
+                    }}
+                  >
+                    {card.rateLabel || "-"}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      color: "#1e293b",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {topUser?.name || "-"}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "right",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {topUser ? formatPdfCount(topUser.count) : "-"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTION 1: Regional / Branch & User Breakdown Tables (Dynamic Pagination)
+  // ---------------------------------------------------------------------------
+  const secTitle =
+    selectedBranchName && selectedRegionName && !isSelectedRegHub
+      ? `Admissions Summary — ${selectedRegionName} | ${selectedBranchName}`
+      : selectedRegionName
+        ? isSelectedRegHub
+          ? `Admissions Summary — ${selectedRegionName}`
+          : `Branch-Wise Admissions Summary — ${selectedRegionName}`
+        : "Admission Summary & Regional Distribution";
+
+  const summaryTableHeight = 60 + regionalCardsData.length * 24;
+  const MAX_PAGE_CONTENT_H = 920;
+  const ROW_H = 22.5;
+  const TABLE_OVERHEAD = 76;
+
+  const sectionPages = [{ showSummary: true, blocks: [] }];
+  let currentPage = sectionPages[0];
+  let usedH = summaryTableHeight;
+
+  const pushNewSectionPage = () => {
+    const next = { showSummary: false, blocks: [] };
+    sectionPages.push(next);
+    currentPage = next;
+    usedH = 0;
+  };
+
+  divisionCards.forEach((divCard, divIdx) => {
+    const cleanDivName = stripDivNum(divCard.title);
+    const tableHeading = formatDivisionHeading(divCard.title, divCard.id);
+    const divTotal = Math.round(Number(divCard.totalAdmissions || 0));
+    const divUsers = divCard.users || [];
+
+    if (divUsers.length === 0) {
+      const emptyH = 112;
+      if (usedH > 0 && usedH + emptyH > MAX_PAGE_CONTENT_H) {
+        pushNewSectionPage();
+      }
+      currentPage.blocks.push({
+        key: `adm-${divCard.id || divIdx}-empty`,
+        heading: tableHeading,
+        cleanDivName,
+        divTotal,
+        rows: [],
+        totalRowsCount: 0,
+        startRank: 1,
+        showGrandTotal: true,
+      });
+      usedH += emptyH;
+      return;
+    }
+
+    const fullTableH = TABLE_OVERHEAD + divUsers.length * ROW_H;
+    if (usedH > 0 && usedH + fullTableH > MAX_PAGE_CONTENT_H) {
+      if (fullTableH <= MAX_PAGE_CONTENT_H) {
+        pushNewSectionPage();
+      }
+    }
+
+    let cursor = 0;
+    let chunkIdx = 0;
+    while (cursor < divUsers.length) {
+      const remainingH = MAX_PAGE_CONTENT_H - usedH;
+      const maxRowsHere = Math.floor((remainingH - TABLE_OVERHEAD) / ROW_H);
+      if (maxRowsHere < 6 && usedH > 0) {
+        pushNewSectionPage();
+        continue;
+      }
+      const safeCap = Math.max(6, maxRowsHere);
+      const slice = divUsers.slice(cursor, cursor + safeCap);
+      const isLastSlice = cursor + slice.length >= divUsers.length;
+      const hasMultipleParts = chunkIdx > 0 || !isLastSlice;
+
+      currentPage.blocks.push({
+        key: `adm-${divCard.id || divIdx}-c${chunkIdx}`,
+        heading: hasMultipleParts
+          ? `${tableHeading} (Part ${chunkIdx + 1})`
+          : tableHeading,
+        cleanDivName,
+        divTotal,
+        rows: slice,
+        totalRowsCount: divUsers.length,
+        startRank: cursor + 1,
+        showGrandTotal: isLastSlice,
+      });
+
+      usedH +=
+        (isLastSlice ? TABLE_OVERHEAD : TABLE_OVERHEAD - 26) +
+        slice.length * ROW_H;
+      cursor += slice.length;
+      chunkIdx += 1;
+
+      if (!isLastSlice) {
+        pushNewSectionPage();
+      }
+    }
+  });
+
+  sectionPages.forEach((secPage, secPageIdx) => {
+    const pageSuffix =
+      sectionPages.length > 1
+        ? ` (${secPageIdx + 1}/${sectionPages.length})`
+        : "";
+    pagesList.push(
+      <div
+        key={`pdf-sec-div-${secPageIdx}`}
+        className="accounts-pdf-page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            `1. ${secTitle.toUpperCase()}${pageSuffix}`,
+            secPageIdx === 0
+              ? `${branchCards.length > 0 ? "Branch" : "Region"} Totals & User-Level Admissions Breakdown`
+              : `${secTitle} — Continued`,
+            "#4f46e5",
+          )}
+
+          {secPage.showSummary && (
+            <>
+              <div
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#1e1b4b",
+                  marginBottom: 6,
+                }}
+              >
+                {branchCards.length > 0
+                  ? `Branch Summary — ${selectedRegionName || "Region"}`
+                  : "Regional Distribution Summary"}
+              </div>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: 9.5,
+                  tableLayout: "fixed",
+                  marginBottom: 16,
+                }}
+              >
+                <thead>
+                  <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+                    <th
+                      style={{
+                        padding: "6px 6px",
+                        textAlign: "left",
+                        width: "28%",
+                      }}
+                    >
+                      {branchCards.length > 0
+                        ? "Region / Branch"
+                        : "Region Name"}
+                    </th>
+                    <th
+                      style={{
+                        padding: "6px 6px",
+                        textAlign: "right",
+                        width: "18%",
+                      }}
+                    >
+                      Total Admissions
+                    </th>
+                    <th
+                      style={{
+                        padding: "6px 6px",
+                        textAlign: "center",
+                        width: "18%",
+                      }}
+                    >
+                      Share / Rate
+                    </th>
+                    <th
+                      style={{
+                        padding: "6px 6px",
+                        textAlign: "left",
+                        width: "22%",
+                      }}
+                    >
+                      Top Performer
+                    </th>
+                    <th
+                      style={{
+                        padding: "6px 6px",
+                        textAlign: "right",
+                        width: "14%",
+                      }}
+                    >
+                      Top Count
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {regionalCardsData.map((card, rIdx) => {
+                    const isOverall =
+                      String(card.id || "").startsWith("overall") ||
+                      (Boolean(selectedBranchId) &&
+                        String(card.id || "").startsWith("region-"));
+                    const topUser = card.users?.[0] || null;
+                    return (
+                      <tr
+                        key={card.id || rIdx}
+                        style={{
+                          background: isOverall
+                            ? "#f5f3ff"
+                            : rIdx % 2 === 0
+                              ? "#ffffff"
+                              : "#f8fafc",
+                          borderBottom: "1px solid #e2e8f0",
+                        }}
+                      >
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            fontWeight: 700,
+                            color: isOverall ? "#4338ca" : "#0f172a",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {stripDivNum(card.title)}
+                        </td>
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            textAlign: "right",
+                            color: "#059669",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {formatPdfCount(card.totalAdmissions)}
+                        </td>
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            textAlign: "center",
+                            color: "#475569",
+                          }}
+                        >
+                          {card.rateLabel || "-"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {topUser?.name || "-"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            textAlign: "right",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {topUser ? formatPdfCount(topUser.count) : "-"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {secPage.blocks.map((block, bIdx) => (
+            <div
+              key={block.key}
+              style={{ marginTop: bIdx > 0 ? 14 : 0, marginBottom: 4 }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#0f172a",
+                  marginBottom: 5,
+                }}
+              >
+                <span>
+                  {block.heading} — Admissions ({block.totalRowsCount} Users)
+                </span>
+                <span style={{ color: "#059669", fontWeight: 800 }}>
+                  Total: {formatPdfCount(block.divTotal)}
+                </span>
+              </div>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: 9,
+                  tableLayout: "fixed",
+                }}
+              >
+                <thead>
+                  <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "center",
+                        width: "8%",
+                      }}
+                    >
+                      Rank
+                    </th>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "left",
+                        width: "14%",
+                      }}
+                    >
+                      ID
+                    </th>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "left",
+                        width: "34%",
+                      }}
+                    >
+                      User Name
+                    </th>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "left",
+                        width: "18%",
+                      }}
+                    >
+                      {branchCards.length > 0 ? "Branch" : "Region"}
+                    </th>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "center",
+                        width: "12%",
+                      }}
+                    >
+                      Share
+                    </th>
+                    <th
+                      style={{
+                        padding: "5.5px 5px",
+                        textAlign: "right",
+                        width: "14%",
+                      }}
+                    >
+                      Admissions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        style={{
+                          padding: "12px 8px",
+                          textAlign: "center",
+                          color: "#94a3b8",
+                        }}
+                      >
+                        No user records available for {block.cleanDivName}
+                      </td>
+                    </tr>
+                  ) : (
+                    block.rows.map((u, idx) => {
+                      const parsed = splitUserLabel(u.name, u.id);
+                      const cnt = Math.round(Number(u.count || 0));
+                      const sharePct =
+                        block.divTotal > 0
+                          ? `${((cnt / block.divTotal) * 100).toFixed(1)}%`
+                          : "0.0%";
+                      return (
+                        <tr
+                          key={`${block.key}-${u.id || idx}`}
+                          style={{
+                            background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                            borderBottom: "1px solid #e2e8f0",
+                          }}
+                        >
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              textAlign: "center",
+                              color: "#64748b",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {block.startRank + idx}
+                          </td>
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              fontWeight: 700,
+                              color: "#4f46e5",
+                            }}
+                          >
+                            {parsed.code}
+                          </td>
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              fontWeight: 600,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {parsed.name}
+                          </td>
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              color: "#475569",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {block.cleanDivName}
+                          </td>
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              textAlign: "center",
+                              color: "#475569",
+                            }}
+                          >
+                            {sharePct}
+                          </td>
+                          <td
+                            style={{
+                              padding: "4.5px 5px",
+                              textAlign: "right",
+                              color: "#059669",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {formatPdfCount(cnt)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+
+                  {block.showGrandTotal && (
+                    <tr
+                      style={{
+                        background: "#f5f3ff",
+                        borderTop: "2px solid #4f46e5",
+                        fontWeight: 800,
+                      }}
+                    >
+                      <td
+                        colSpan={4}
+                        style={{
+                          padding: "5.5px 5px",
+                          color: "#1e1b4b",
+                        }}
+                      >
+                        {block.cleanDivName} GRAND TOTAL ({block.totalRowsCount}{" "}
+                        Users)
+                      </td>
+                      <td
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "center",
+                          color: "#1e1b4b",
+                        }}
+                      >
+                        100.0%
+                      </td>
+                      <td
+                        style={{
+                          padding: "5.5px 5px",
+                          textAlign: "right",
+                          color: "#059669",
+                        }}
+                      >
+                        {formatPdfCount(block.divTotal)}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      </div>,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // SECTION 2: TOP ENROLLED COURSES (Dedicated Page(s))
+  // ---------------------------------------------------------------------------
+  const coursesList = admissionReportData.topCourses || [];
+  const totalCourseCount = coursesList.reduce(
+    (sum, c) => sum + (Number(c.count) || 0),
+    0,
+  );
+  const COURSES_PER_PAGE = 36;
+  const courseChunks = [];
+  for (let i = 0; i < coursesList.length; i += COURSES_PER_PAGE) {
+    courseChunks.push(coursesList.slice(i, i + COURSES_PER_PAGE));
+  }
+  if (courseChunks.length === 0) courseChunks.push([]);
+
+  courseChunks.forEach((cChunk, cIdx) => {
+    const isLastCoursePage = cIdx === courseChunks.length - 1;
+    pagesList.push(
+      <div
+        key={`pdf-courses-${cIdx}`}
+        className="accounts-pdf-page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            `2. TOP ENROLLED COURSES${courseChunks.length > 1 ? ` (${cIdx + 1}/${courseChunks.length})` : ""}`,
+            courseFilterType === "company"
+              ? `Company-Wide Overall Course Rankings (${coursesList.length} Courses)`
+              : `Filtered Course Demand Rankings (${coursesList.length} Courses)`,
+            "#4f46e5",
+          )}
+
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 9.5,
+              tableLayout: "fixed",
+            }}
+          >
+            <thead>
+              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                <th
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    width: "10%",
+                  }}
+                >
+                  Rank
+                </th>
+                <th
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "left",
+                    width: "58%",
+                  }}
+                >
+                  Course Name
+                </th>
+                <th
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    width: "16%",
+                  }}
+                >
+                  Share %
+                </th>
+                <th
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    width: "16%",
+                  }}
+                >
+                  Admissions
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {cChunk.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    style={{
+                      padding: "16px 8px",
+                      textAlign: "center",
+                      color: "#94a3b8",
+                    }}
+                  >
+                    No course enrollment data available
+                  </td>
+                </tr>
+              ) : (
+                cChunk.map((c, idx) => {
+                  const cnt = Number(c.count) || 0;
+                  const sharePct =
+                    totalCourseCount > 0
+                      ? `${((cnt / totalCourseCount) * 100).toFixed(1)}%`
+                      : "0.0%";
+                  return (
+                    <tr
+                      key={c.rank || idx}
+                      style={{
+                        background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <td
+                        style={{
+                          padding: "5px 6px",
+                          textAlign: "center",
+                          color: "#64748b",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {c.rank || cIdx * COURSES_PER_PAGE + idx + 1}
+                      </td>
+                      <td
+                        style={{
+                          padding: "5px 6px",
+                          fontWeight: 600,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {c.name}
+                      </td>
+                      <td
+                        style={{
+                          padding: "5px 6px",
+                          textAlign: "center",
+                          color: "#475569",
+                        }}
+                      >
+                        {sharePct}
+                      </td>
+                      <td
+                        style={{
+                          padding: "5px 6px",
+                          textAlign: "right",
+                          color: "#4f46e5",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {formatPdfCount(cnt)}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+
+              {isLastCoursePage && coursesList.length > 0 && (
+                <tr
+                  style={{
+                    background: "#f5f3ff",
+                    borderTop: "2px solid #4f46e5",
+                    fontWeight: 800,
+                  }}
+                >
+                  <td
+                    colSpan={2}
+                    style={{ padding: "6px 6px", color: "#1e1b4b" }}
+                  >
+                    GRAND TOTAL ({coursesList.length} Courses)
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      textAlign: "center",
+                      color: "#1e1b4b",
+                    }}
+                  >
+                    100.0%
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 6px",
+                      textAlign: "right",
+                      color: "#4f46e5",
+                    }}
+                  >
+                    {formatPdfCount(totalCourseCount)}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // SECTION 3: LEAD SOURCES & SUB-SOURCES BREAKDOWN (Dedicated Page)
+  // ---------------------------------------------------------------------------
+  const leadSources = admissionReportData.leadSources || [];
+  const leadSubSources = admissionReportData.leadSubSources || [];
+  const sourcesSum = leadSources.reduce(
+    (sum, s) => sum + (Number(s.count) || 0),
+    0,
+  );
+  const subSourcesSum = leadSubSources.reduce(
+    (sum, s) => sum + (Number(s.count) || 0),
+    0,
+  );
+
+  pagesList.push(
+    <div key="pdf-sources" className="accounts-pdf-page" style={PAGE_STYLE}>
+      <div>
+        {renderPageHeader(
+          "3. LEAD SOURCES & SUB-SOURCES BREAKDOWN",
+          "Attribution Channel Performance & Granular Sub-Source Distribution",
+          "#4f46e5",
+        )}
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Lead Sources Distribution ({leadSources.length} Channels)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+            marginBottom: 20,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "10%",
+                }}
+              >
+                Rank
+              </th>
+              <th
+                style={{ padding: "6px 8px", textAlign: "left", width: "50%" }}
+              >
+                Lead Source Channel
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "20%",
+                }}
+              >
+                Share %
+              </th>
+              <th
+                style={{ padding: "6px 8px", textAlign: "right", width: "20%" }}
+              >
+                Admissions
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {leadSources.map((s, idx) => {
+              const cnt = Number(s.count) || 0;
+              const share =
+                sourcesSum > 0
+                  ? `${((cnt / sourcesSum) * 100).toFixed(1)}%`
+                  : "0.0%";
+              return (
+                <tr
+                  key={s.name || idx}
+                  style={{
+                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "center",
+                      color: "#64748b",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {idx + 1}
+                  </td>
+                  <td style={{ padding: "6px 8px", fontWeight: 700 }}>
+                    {s.name}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "center",
+                      color: "#475569",
+                    }}
+                  >
+                    {share}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "right",
+                      color: "#4f46e5",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatPdfCount(cnt)}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td colSpan={2} style={{ padding: "6px 8px", color: "#1e1b4b" }}>
+                TOTAL SOURCES
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                100.0%
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  color: "#4f46e5",
+                }}
+              >
+                {formatPdfCount(sourcesSum)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Lead Sub-Sources Distribution ({leadSubSources.length} Sub-Sources)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "10%",
+                }}
+              >
+                Rank
+              </th>
+              <th
+                style={{ padding: "6px 8px", textAlign: "left", width: "35%" }}
+              >
+                Sub-Source
+              </th>
+              <th
+                style={{ padding: "6px 8px", textAlign: "left", width: "23%" }}
+              >
+                Parent Channel
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "16%",
+                }}
+              >
+                Share %
+              </th>
+              <th
+                style={{ padding: "6px 8px", textAlign: "right", width: "16%" }}
+              >
+                Leads
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {leadSubSources.map((sub, idx) => {
+              const cnt = Number(sub.count) || 0;
+              const share =
+                subSourcesSum > 0
+                  ? `${((cnt / subSourcesSum) * 100).toFixed(1)}%`
+                  : "0.0%";
+              return (
+                <tr
+                  key={sub.name || idx}
+                  style={{
+                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "center",
+                      color: "#64748b",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {idx + 1}
+                  </td>
+                  <td style={{ padding: "6px 8px", fontWeight: 700 }}>
+                    {sub.name}
+                  </td>
+                  <td style={{ padding: "6px 8px", color: "#475569" }}>
+                    {sub.parent}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "center",
+                      color: "#475569",
+                    }}
+                  >
+                    {share}
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      textAlign: "right",
+                      color: "#059669",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatPdfCount(cnt)}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td colSpan={3} style={{ padding: "6px 8px", color: "#1e1b4b" }}>
+                TOTAL SUB-SOURCES
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                100.0%
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  color: "#059669",
+                }}
+              >
+                {formatPdfCount(subSourcesSum)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTION 4: USER PERFORMANCE LEDGER (38 rows/page -> exact Accounts style)
+  // ---------------------------------------------------------------------------
+  const MASTER_USERS_PER_PAGE = 38;
+  const masterPageChunks = [];
+  for (let i = 0; i < masterUsersList.length; i += MASTER_USERS_PER_PAGE) {
+    masterPageChunks.push(masterUsersList.slice(i, i + MASTER_USERS_PER_PAGE));
+  }
+  if (masterPageChunks.length === 0) masterPageChunks.push([]);
+
+  masterPageChunks.forEach((chunk, chunkIdx) => {
+    const isLastMasterChunk = chunkIdx === masterPageChunks.length - 1;
+    pagesList.push(
+      <div
+        key={`pdf-master-${chunkIdx}`}
+        className="accounts-pdf-page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            `USER PERFORMANCE LEDGER ${
+              masterPageChunks.length > 1
+                ? `(${chunkIdx + 1}/${masterPageChunks.length})`
+                : ""
+            }${
+              selectedRegionName
+                ? ` — ${selectedRegionName.toUpperCase()}${selectedBranchName && !isSelectedRegHub ? ` | ${selectedBranchName.toUpperCase()}` : ""}`
+                : ""
+            }`,
+            `Consolidated Admissions Breakdown (${masterUsersList.length} Users)`,
+            "#0f172a",
+          )}
+
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 9,
+              tableLayout: "fixed",
+            }}
+          >
+            <thead>
+              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "center",
+                    width: "8%",
+                  }}
+                >
+                  Rank
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "14%",
+                  }}
+                >
+                  ID
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "32%",
+                  }}
+                >
+                  Name
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "left",
+                    width: "20%",
+                  }}
+                >
+                  {hasBranchBreakdown ? "Branch" : "Region"}
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "center",
+                    width: "12%",
+                  }}
+                >
+                  Share %
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "14%",
+                  }}
+                >
+                  Admissions
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {chunk.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    style={{
+                      padding: "16px 8px",
+                      textAlign: "center",
+                      color: "#94a3b8",
+                    }}
+                  >
+                    No user records found
+                  </td>
+                </tr>
+              ) : (
+                chunk.map((u, idx) => {
+                  const sharePct =
+                    totalMasterAdmissions > 0
+                      ? `${((u.admissions / totalMasterAdmissions) * 100).toFixed(1)}%`
+                      : "0.0%";
+                  return (
+                    <tr
+                      key={u.id || idx}
+                      style={{
+                        background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          textAlign: "center",
+                          color: "#64748b",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {chunkIdx * MASTER_USERS_PER_PAGE + idx + 1}
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          fontWeight: 700,
+                          color: "#4f46e5",
+                        }}
+                      >
+                        {u.view_user_id}
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          fontWeight: 600,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {u.user_name}
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          color: "#475569",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {u.divisionName}
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          textAlign: "center",
+                          color: "#475569",
+                        }}
+                      >
+                        {sharePct}
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 5px",
+                          textAlign: "right",
+                          color: "#059669",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {formatPdfCount(u.admissions)}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+
+              {isLastMasterChunk && (
+                <tr
+                  style={{
+                    background: "#f5f3ff",
+                    borderTop: "2px solid #4f46e5",
+                    fontWeight: 800,
+                  }}
+                >
+                  <td
+                    colSpan={4}
+                    style={{
+                      padding: "6px 5px",
+                      color: "#1e1b4b",
+                    }}
+                  >
+                    GRAND TOTAL ({masterUsersList.length} Users)
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 5px",
+                      textAlign: "center",
+                      color: "#1e1b4b",
+                    }}
+                  >
+                    100.0%
+                  </td>
+                  <td
+                    style={{
+                      padding: "6px 5px",
+                      textAlign: "right",
+                      color: "#059669",
+                    }}
+                  >
+                    {formatPdfCount(totalMasterAdmissions)}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>,
+    );
+  });
+
+  const totalPages = pagesList.length;
+
+  return (
+    <div style={{ width: 800, background: "#ffffff" }}>
+      {pagesList.map((pageEl, pageIdx) =>
+        React.cloneElement(
+          pageEl,
+          { key: pageEl.key || `adm-pdf-page-${pageIdx}` },
+          pageEl.props.children,
+          renderPageFooter(pageIdx + 1, totalPages),
+        ),
+      )}
+    </div>
+  );
+}
+
 /**
  * Dedicated Skeleton Loader for Admissions Report
  * Replicates the exact layout, cards, and structure of the live analytics view.
@@ -440,6 +2366,7 @@ export default function AdmissionReport({
   const prevSelectedUserIdRef = useRef("[]");
   const selectedUserIdRef = useRef([]);
   const reportContentRef = useRef(null);
+  const pdfExportRef = useRef(null);
 
   // Helper to determine role-based region from loginUserDetails
   const getRoleBasedRegionConfig = () => {
@@ -491,6 +2418,16 @@ export default function AdmissionReport({
 
   // Backend API Data State (Initialized with latest API response structure)
   const [reportData, setReportData] = useState(INITIAL_ADMISSION_REPORT_DATA);
+  const [globalRegionsData, setGlobalRegionsData] = useState({
+    totalCount: 0,
+    regions: [],
+    cacheKey: "",
+  });
+  const globalRegionsCacheRef = useRef({
+    totalCount: 0,
+    regions: [],
+    cacheKey: "",
+  });
 
   // Synchronize ref with selectedUserId
   useEffect(() => {
@@ -685,7 +2622,9 @@ export default function AdmissionReport({
     );
   };
 
-  // Fetch report counts from backend API
+  // Fetch report counts from backend API:
+  // - Passes region & branch so Admission Summary KPIs, Courses, Sources & Sub-Sources update per filter
+  // - Also keeps cached unfiltered globalRegionsData (without region/branch) so the Regional/Branch cards section preserves OVERALL + Selected Region + Branches
   const getAdmissionReportsData = async (
     startDate,
     endDate,
@@ -695,17 +2634,20 @@ export default function AdmissionReport({
     user_ids,
   ) => {
     setIsLoading(true);
+    const startFmt = startDate
+      ? moment(startDate).format("YYYY-MM-DD")
+      : selectedDates?.[0]
+        ? moment(selectedDates[0]).format("YYYY-MM-DD")
+        : undefined;
+    const endFmt = endDate
+      ? moment(endDate).format("YYYY-MM-DD")
+      : selectedDates?.[1]
+        ? moment(selectedDates[1]).format("YYYY-MM-DD")
+        : undefined;
+
     const payload = {
-      start_date: startDate
-        ? moment(startDate).format("YYYY-MM-DD")
-        : selectedDates?.[0]
-          ? moment(selectedDates[0]).format("YYYY-MM-DD")
-          : undefined,
-      end_date: endDate
-        ? moment(endDate).format("YYYY-MM-DD")
-        : selectedDates?.[1]
-          ? moment(selectedDates[1]).format("YYYY-MM-DD")
-          : undefined,
+      start_date: startFmt,
+      end_date: endFmt,
       ...(mode_of_training && { mode_of_class: mode_of_training }),
       ...(regionId && { region: regionId }),
       ...(branchId && { branch: branchId }),
@@ -714,12 +2656,36 @@ export default function AdmissionReport({
         : { user_ids: [] }),
     };
 
+    const explicitUsers = selectedUserIdRef.current || [];
+    const baseCacheKey = `${startFmt || ""}|${endFmt || ""}|${mode_of_training || ""}|${JSON.stringify(explicitUsers)}`;
+    const needsGlobalRegionsFetch =
+      Boolean(regionId || branchId) &&
+      globalRegionsCacheRef.current.cacheKey !== baseCacheKey;
+
     try {
-      const response = await getAdmissionsReportsCounts(payload);
+      const filteredPromise = getAdmissionsReportsCounts(payload);
+      const globalPromise = needsGlobalRegionsFetch
+        ? getAdmissionsReportsCounts({
+            start_date: startFmt,
+            end_date: endFmt,
+            ...(mode_of_training && { mode_of_class: mode_of_training }),
+            user_ids: explicitUsers.length >= 1 ? explicitUsers : [],
+          }).catch(() => null)
+        : Promise.resolve(null);
+
+      const [response, globalRes] = await Promise.all([
+        filteredPromise,
+        globalPromise,
+      ]);
       console.log("admissions report response", response);
       const apiData = response?.data?.data || response?.data || {};
 
       if (apiData) {
+        const filteredRegions = Array.isArray(
+          apiData.region_branches_usersCounts,
+        )
+          ? apiData.region_branches_usersCounts
+          : [];
         setReportData({
           admission: apiData.admission || {},
           sources: apiData.sources || {},
@@ -733,12 +2699,32 @@ export default function AdmissionReport({
           )
             ? apiData.companies_top_10_courses
             : [],
-          region_branches_usersCounts: Array.isArray(
-            apiData.region_branches_usersCounts,
-          )
-            ? apiData.region_branches_usersCounts
-            : [],
+          region_branches_usersCounts: filteredRegions,
         });
+
+        if (!regionId && !branchId) {
+          const nextGlobal = {
+            totalCount: Number(apiData.admission?.total_count) || 0,
+            regions: filteredRegions,
+            cacheKey: baseCacheKey,
+          };
+          globalRegionsCacheRef.current = nextGlobal;
+          setGlobalRegionsData(nextGlobal);
+        } else if (globalRes) {
+          const gApiData = globalRes?.data?.data || globalRes?.data || {};
+          const gRegions = Array.isArray(gApiData.region_branches_usersCounts)
+            ? gApiData.region_branches_usersCounts
+            : [];
+          if (gRegions.length > 0) {
+            const nextGlobal = {
+              totalCount: Number(gApiData.admission?.total_count) || 0,
+              regions: gRegions,
+              cacheKey: baseCacheKey,
+            };
+            globalRegionsCacheRef.current = nextGlobal;
+            setGlobalRegionsData(nextGlobal);
+          }
+        }
       }
     } catch (error) {
       console.log("get admissions reports error", error);
@@ -1032,12 +3018,16 @@ export default function AdmissionReport({
   );
 
   // ---------------------------------------------------------------------------
-  // Dynamic Regional / Branch Cards Data Model
-  // - Initial render: 1. OVERALL (all users with view_user_id - user_name) + Regions
-  // - Single region chosen: 1. OVERALL (region total) + that region's branches
+  // Dynamic Regional / Branch Cards Data Model (matches AccountsReport buildRegionalSection)
+  // State 1: Initial render -> 1. OVERALL + all region cards
+  // State 2: Region selected -> 1. OVERALL + Selected Region card + that region's branch cards (HUB shows Overall + HUB)
+  // State 3: Branch selected -> 1. Selected Region card + 2. Selected Branch card
   // ---------------------------------------------------------------------------
   const regionalCardsData = useMemo(() => {
-    const rawRegions = reportData?.region_branches_usersCounts;
+    const rawRegions =
+      globalRegionsData.regions && globalRegionsData.regions.length > 0
+        ? globalRegionsData.regions
+        : reportData?.region_branches_usersCounts;
     const apiRegions =
       Array.isArray(rawRegions) && rawRegions.length > 0
         ? rawRegions
@@ -1054,287 +3044,365 @@ export default function AdmissionReport({
       "#f59e0b", // Amber
     ];
 
-    const isSingleRegionChosen = Boolean(
-      selectedRegionId ||
-      (apiRegions.length === 1 && selectedRegionId !== null),
-    );
+    const activeRegionId =
+      selectedRegionId !== null &&
+      selectedRegionId !== undefined &&
+      selectedRegionId !== "" &&
+      selectedRegionId !== "null"
+        ? selectedRegionId
+        : null;
 
-    if (!isSingleRegionChosen) {
-      // -----------------------------------------------------------------------
-      // Case 1: Initial Render / All Regions View
-      // Show 1. OVERALL (all users across all regions) + Each Region as Card 2, 3, 4...
-      // -----------------------------------------------------------------------
-      const allUsersMap = {};
-      let calculatedTotal = 0;
+    const activeBranchId =
+      selectedBranchId !== null &&
+      selectedBranchId !== undefined &&
+      selectedBranchId !== "" &&
+      selectedBranchId !== "null"
+        ? selectedBranchId
+        : null;
 
-      apiRegions.forEach((reg) => {
-        calculatedTotal += Number(reg.total_count) || 0;
-        (reg.branches || []).forEach((br) => {
-          (br.users || []).forEach((u) => {
-            const key = u.user_id || u.view_user_id || u.user_name;
-            const count = Number(u.customer_count) || 0;
-            const displayName = u.view_user_id
-              ? `${u.view_user_id} - ${u.user_name}`
-              : u.user_name;
+    const isRegHub = (reg) => {
+      if (!reg) return false;
+      const regId = String(reg.region_id || reg.id || "");
+      const regName = String(reg.region || reg.region_name || "")
+        .toLowerCase()
+        .trim();
+      return regId === "3" || regName === "hub";
+    };
 
-            if (!allUsersMap[key]) {
-              allUsersMap[key] = {
-                id: key,
-                name: displayName,
-                count: count,
-              };
-            } else {
-              allUsersMap[key].count += count;
-            }
-          });
-        });
-      });
+    // Overall Card across all regions
+    const allUsersMap = {};
+    let calculatedTotal = 0;
 
-      const overallTotal =
-        Number(reportData?.admission?.total_count) || calculatedTotal || 1;
-
-      const overallUsers = Object.values(allUsersMap).sort(
-        (a, b) => b.count - a.count,
-      );
-
-      const cards = [
-        {
-          id: "overall",
-          title: "1. OVERALL",
-          totalAdmissions: overallTotal,
-          rateLabel: "TOTAL",
-          color: "#059669",
-          users: overallUsers,
-        },
-      ];
-
-      // Desired regional card order: HUB, Chennai, Bangalore
-      const PREFERRED_REGION_ORDER = ["hub", "chennai", "bangalore"];
-      const sortedRegions = [...apiRegions].sort((a, b) => {
-        const nameA = String(a.region || "")
-          .toLowerCase()
-          .trim();
-        const nameB = String(b.region || "")
-          .toLowerCase()
-          .trim();
-        const idxA = PREFERRED_REGION_ORDER.indexOf(nameA);
-        const idxB = PREFERRED_REGION_ORDER.indexOf(nameB);
-
-        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-        if (idxA !== -1) return -1;
-        if (idxB !== -1) return 1;
-        return nameA.localeCompare(nameB);
-      });
-
-      sortedRegions.forEach((reg, idx) => {
-        const regUsersMap = {};
-        (reg.branches || []).forEach((br) => {
-          (br.users || []).forEach((u) => {
-            const key = u.user_id || u.view_user_id || u.user_name;
-            const count = Number(u.customer_count) || 0;
-            const displayName = u.view_user_id
-              ? `${u.view_user_id} - ${u.user_name}`
-              : u.user_name;
-
-            if (!regUsersMap[key]) {
-              regUsersMap[key] = {
-                id: key,
-                name: displayName,
-                count: count,
-              };
-            } else {
-              regUsersMap[key].count += count;
-            }
-          });
-        });
-
-        const regUsers = Object.values(regUsersMap).sort(
-          (a, b) => b.count - a.count,
-        );
-
-        const regCount = Number(reg.total_count) || 0;
-        const pct =
-          overallTotal > 0
-            ? ((regCount / overallTotal) * 100).toFixed(1)
-            : "0.0";
-
-        cards.push({
-          id: `region-${reg.region_id || idx}`,
-          title: `${idx + 2}. ${String(reg.region || "").toUpperCase()}`,
-          totalAdmissions: regCount,
-          rateLabel: `${pct}% In ${reg.region}`,
-          color: REGION_PALETTE[idx % REGION_PALETTE.length],
-          users: regUsers,
-        });
-      });
-
-      return cards;
-    } else {
-      // -----------------------------------------------------------------------
-      // Case 2: One Region Chosen
-      // Show 1. OVERALL (for that region) + All branches of that region as separate cards
-      // -----------------------------------------------------------------------
-      const selectedReg =
-        apiRegions.find(
-          (r) =>
-            String(r.region_id) === String(selectedRegionId) ||
-            String(r.region).toLowerCase() ===
-              String(selectedRegionId).toLowerCase(),
-        ) || apiRegions[0];
-
-      if (!selectedReg) return [];
-
-      const regTotal = Number(selectedReg.total_count) || 0;
-
-      // Collect all users in this region across all branches
-      const regAllUsersMap = {};
-      (selectedReg.branches || []).forEach((br) => {
+    apiRegions.forEach((reg) => {
+      let calculatedRegTotal = 0;
+      (reg.branches || []).forEach((br) => {
         (br.users || []).forEach((u) => {
           const key = u.user_id || u.view_user_id || u.user_name;
           const count = Number(u.customer_count) || 0;
+          calculatedRegTotal += count;
           const displayName = u.view_user_id
             ? `${u.view_user_id} - ${u.user_name}`
             : u.user_name;
 
-          if (!regAllUsersMap[key]) {
-            regAllUsersMap[key] = {
+          if (!allUsersMap[key]) {
+            allUsersMap[key] = {
               id: key,
               name: displayName,
               count: count,
             };
           } else {
-            regAllUsersMap[key].count += count;
+            allUsersMap[key].count += count;
+          }
+        });
+      });
+      calculatedTotal += Number(reg.total_count) || calculatedRegTotal || 0;
+    });
+
+    const overallTotal =
+      globalRegionsData.regions && globalRegionsData.regions.length > 0
+        ? globalRegionsData.totalCount || calculatedTotal || 0
+        : Number(reportData?.admission?.total_count) || calculatedTotal || 0;
+    const overallUsers = Object.values(allUsersMap).sort(
+      (a, b) => b.count - a.count,
+    );
+
+    const overallCard = {
+      id: "overall",
+      title: "1. OVERALL",
+      totalAdmissions: overallTotal,
+      rateLabel: "TOTAL",
+      color: "#059669",
+      users: overallUsers,
+    };
+
+    const buildRegionCard = (reg, cardIndex, paletteIdx = 0) => {
+      const regUsersMap = {};
+      let calculatedRegTotal = 0;
+      (reg.branches || []).forEach((br) => {
+        (br.users || []).forEach((u) => {
+          const key = u.user_id || u.view_user_id || u.user_name;
+          const count = Number(u.customer_count) || 0;
+          calculatedRegTotal += count;
+          const displayName = u.view_user_id
+            ? `${u.view_user_id} - ${u.user_name}`
+            : u.user_name;
+
+          if (!regUsersMap[key]) {
+            regUsersMap[key] = {
+              id: key,
+              name: displayName,
+              count: count,
+            };
+          } else {
+            regUsersMap[key].count += count;
           }
         });
       });
 
-      const overallRegUsers = Object.values(regAllUsersMap).sort(
+      const regUsers = Object.values(regUsersMap).sort(
         (a, b) => b.count - a.count,
       );
+      const regCount = Number(reg.total_count) || calculatedRegTotal || 0;
+      const pct =
+        overallTotal > 0 ? ((regCount / overallTotal) * 100).toFixed(1) : "0.0";
 
-      const cards = [
-        {
-          id: `overall-${selectedReg.region_id || "sel"}`,
-          title: "1. OVERALL",
-          totalAdmissions: regTotal,
-          rateLabel: "TOTAL",
-          color: "#059669",
-          users: overallRegUsers,
-        },
-      ];
+      return {
+        id: `region-${reg.region_id || cardIndex}`,
+        regionId: reg.region_id ?? reg.id,
+        regionName: reg.region || reg.region_name,
+        title: `${cardIndex}. ${String(reg.region || reg.region_name || "").toUpperCase()}`,
+        totalAdmissions: regCount,
+        rateLabel: `${pct}% In ${reg.region || reg.region_name}`,
+        color: REGION_PALETTE[paletteIdx % REGION_PALETTE.length],
+        users: regUsers,
+      };
+    };
 
-      // Branch cards
-      const branchesToDisplay = selectedBranchId
-        ? (selectedReg.branches || []).filter(
-            (b) => String(b.branch_id) === String(selectedBranchId),
-          )
-        : selectedReg.branches || [];
+    const buildBranchCard = (br, cardIndex, paletteIdx = 0) => {
+      const brUsers = (br.users || [])
+        .map((u) => ({
+          id: u.user_id || u.view_user_id || u.user_name,
+          name: u.view_user_id
+            ? `${u.view_user_id} - ${u.user_name}`
+            : u.user_name,
+          count: Number(u.customer_count) || 0,
+        }))
+        .sort((a, b) => b.count - a.count);
 
-      branchesToDisplay.forEach((br, bIdx) => {
-        const brUsers = (br.users || [])
-          .map((u) => ({
-            id: u.user_id || u.view_user_id || u.user_name,
-            name: u.view_user_id
-              ? `${u.view_user_id} - ${u.user_name}`
-              : u.user_name,
-            count: Number(u.customer_count) || 0,
-          }))
-          .sort((a, b) => b.count - a.count);
+      const calculatedBrTotal = brUsers.reduce((sum, u) => sum + u.count, 0);
+      const brCount = Number(br.total_count) || calculatedBrTotal || 0;
+      const pct =
+        overallTotal > 0 ? ((brCount / overallTotal) * 100).toFixed(1) : "0.0";
 
-        const brCount = Number(br.total_count) || 0;
-        const pct =
-          regTotal > 0 ? ((brCount / regTotal) * 100).toFixed(1) : "0.0";
+      return {
+        id: `branch-${br.branch_id || cardIndex}`,
+        branchId: br.branch_id ?? br.id,
+        branchName: br.branch_name || br.name,
+        title: `${cardIndex}. ${String(br.branch_name || br.name || "").toUpperCase()}`,
+        totalAdmissions: brCount,
+        rateLabel: `${pct}% In ${br.branch_name || br.name}`,
+        color: REGION_PALETTE[paletteIdx % REGION_PALETTE.length],
+        users: brUsers,
+      };
+    };
 
-        cards.push({
-          id: `branch-${br.branch_id || bIdx}`,
-          title: `${bIdx + 2}. ${String(br.branch_name || "").toUpperCase()}`,
-          totalAdmissions: brCount,
-          rateLabel: `${pct}% In ${br.branch_name}`,
-          color: REGION_PALETTE[bIdx % REGION_PALETTE.length],
-          users: brUsers,
-        });
-      });
+    const findRegion = (targetId) =>
+      apiRegions.find(
+        (r) =>
+          String(r.region_id) === String(targetId) ||
+          String(r.id) === String(targetId) ||
+          String(r.region || r.region_name || "")
+            .toLowerCase()
+            .trim() === String(targetId).toLowerCase().trim(),
+      );
 
-      return cards;
+    // State 3: Branch selected
+    if (activeBranchId) {
+      let selectedReg = activeRegionId ? findRegion(activeRegionId) : null;
+      if (!selectedReg) {
+        selectedReg = apiRegions.find((r) =>
+          (r.branches || []).some(
+            (b) =>
+              String(b.branch_id || b.id) === String(activeBranchId) ||
+              String(b.branch_name || b.name || "")
+                .toLowerCase()
+                .trim() === String(activeBranchId).toLowerCase().trim(),
+          ),
+        );
+      }
+      if (!selectedReg) selectedReg = apiRegions[0];
+      if (!selectedReg) return [overallCard];
+
+      if (isRegHub(selectedReg)) {
+        return [overallCard, buildRegionCard(selectedReg, 2, 0)];
+      }
+
+      const regionCard = buildRegionCard(selectedReg, 1, 0);
+      const selectedBranch =
+        (selectedReg.branches || []).find(
+          (b) =>
+            String(b.branch_id || b.id) === String(activeBranchId) ||
+            String(b.branch_name || b.name || "")
+              .toLowerCase()
+              .trim() === String(activeBranchId).toLowerCase().trim(),
+        ) || (selectedReg.branches || [])[0];
+
+      if (selectedBranch) {
+        return [regionCard, buildBranchCard(selectedBranch, 2, 1)];
+      }
+      return [regionCard];
     }
-  }, [reportData, selectedRegionId, selectedBranchId]);
+
+    // State 2: Region selected (no branch selected) -> Overall + Selected Region + Branches of that Region
+    if (activeRegionId) {
+      const selectedReg = findRegion(activeRegionId) || apiRegions[0];
+      if (!selectedReg) return [overallCard];
+
+      const regionCard = buildRegionCard(selectedReg, 2, 0);
+      if (isRegHub(selectedReg)) {
+        return [overallCard, regionCard];
+      }
+
+      const validBranches = (selectedReg.branches || []).filter(
+        (br) =>
+          String(br.branch_name || br.name || "")
+            .toLowerCase()
+            .trim() !== "virtual",
+      );
+
+      const branchCards = validBranches.map((br, bIdx) =>
+        buildBranchCard(br, bIdx + 3, bIdx + 1),
+      );
+
+      return [overallCard, regionCard, ...branchCards];
+    }
+
+    // State 1: Neither Region nor Branch selected -> Overall + HUB + Chennai + Bangalore
+    const PREFERRED_REGION_ORDER = ["hub", "chennai", "bangalore"];
+    const sortedRegions = [...apiRegions].sort((a, b) => {
+      const nameA = String(a.region || a.region_name || "")
+        .toLowerCase()
+        .trim();
+      const nameB = String(b.region || b.region_name || "")
+        .toLowerCase()
+        .trim();
+      const idxA = PREFERRED_REGION_ORDER.indexOf(nameA);
+      const idxB = PREFERRED_REGION_ORDER.indexOf(nameB);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return nameA.localeCompare(nameB);
+    });
+
+    const regionCards = sortedRegions.map((reg, idx) =>
+      buildRegionCard(reg, idx + 2, idx),
+    );
+
+    return [overallCard, ...regionCards];
+  }, [globalRegionsData, reportData, selectedRegionId, selectedBranchId]);
+
+  // Shared region / branch selection handler (dropdowns + clicking cards)
+  // Passes region & branch to update KPIs/Courses/Sources while regionalCardsData preserves Overall + Selected Region + Branches
+  const handleRegionFilterChange = (nextRegionId) => {
+    const resolvedRegionId = nextRegionId || null;
+    setSelectedRegionId(resolvedRegionId);
+    setSelectedBranchId(null);
+    prevSelectedUserIdRef.current = "[]";
+    selectedUserIdRef.current = [];
+    setSelectedUserId([]);
+
+    if (resolvedRegionId) {
+      getBranchesData(resolvedRegionId);
+    } else {
+      setFilterBranchOptions([]);
+    }
+
+    fetchCounselorUsersData({
+      regionId: resolvedRegionId,
+      branchId: null,
+    });
+  };
+
+  const handleBranchFilterChange = (nextBranchId) => {
+    const resolvedBranchId = nextBranchId || null;
+    setSelectedBranchId(resolvedBranchId);
+    prevSelectedUserIdRef.current = "[]";
+    selectedUserIdRef.current = [];
+    setSelectedUserId([]);
+
+    fetchCounselorUsersData({
+      regionId: selectedRegionId,
+      branchId: resolvedBranchId,
+    });
+  };
 
   // ---------------------------------------------------------------------------
-  // Export Handlers (PDF & CSV)
+  // Export Handlers (PDF & CSV) - matches AccountsReport PDF export mechanism
   // ---------------------------------------------------------------------------
   const handleDownloadPDF = async () => {
-    if (!reportContentRef.current) return;
-    setIsExporting(true);
-    CommonMessage("info", "Generating Admissions Report PDF...");
+    if (isLoading) {
+      CommonMessage("warning", "Please wait for report data to finish loading");
+      return;
+    }
 
     try {
-      // Allow DOM to re-render with all items expanded for PDF capture
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      const element = reportContentRef.current;
-
-      // Reset scroll offset on all scrollable elements inside printable content
-      const scrollables = element.querySelectorAll(
-        ".admission_subitems_scroll, .presales_funnel_subitems, [class*='scroll']",
+      setIsExporting(true);
+      CommonMessage(
+        "info",
+        "Generating high-resolution Admissions PDF report...",
       );
-      scrollables.forEach((el) => {
-        el.scrollTop = 0;
-        el.scrollLeft = 0;
+
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      if (document.fonts) {
+        await document.fonts.ready;
+      }
+
+      if (!pdfExportRef.current) {
+        throw new Error("Export container not ready");
+      }
+
+      const pageElements =
+        pdfExportRef.current.querySelectorAll(".accounts-pdf-page");
+      if (!pageElements || pageElements.length === 0) {
+        throw new Error("No PDF pages generated");
+      }
+
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "pt",
+        format: "a4",
+        compress: true,
       });
+      const pdfW = pdf.internal.pageSize.getWidth();
+      const pdfH = pdf.internal.pageSize.getHeight();
 
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-        windowWidth: 1280,
-      });
+      for (let i = 0; i < pageElements.length; i++) {
+        const pageEl = pageElements[i];
+        const canvas = await html2canvas(pageEl, {
+          scale: 1.5,
+          useCORS: false,
+          logging: false,
+          backgroundColor: "#ffffff",
+          windowWidth: 840,
+          removeContainer: true,
+          ignoreElements: (el) => {
+            if (!el || !el.classList) return false;
+            if (el.classList.contains("accounts-pdf-page") && el !== pageEl) {
+              return true;
+            }
+            if (el.classList.contains("presales_printable_content")) {
+              return true;
+            }
+            if (
+              el.classList.contains("ant-layout-sider") ||
+              el.classList.contains("ant-layout-header")
+            ) {
+              return true;
+            }
+            return false;
+          },
+        });
 
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const margin = 5;
-      const printWidth = pageWidth - margin * 2;
-      const printHeight = (canvas.height * printWidth) / canvas.width;
+        const imgData = canvas.toDataURL("image/jpeg", 0.85);
 
-      let position = margin;
-      let heightLeft = printHeight;
+        if (i > 0) {
+          pdf.addPage("a4", "portrait");
+        }
 
-      pdf.addImage(
-        imgData,
-        "PNG",
-        margin,
-        position,
-        printWidth,
-        printHeight,
-        undefined,
-        "FAST",
-      );
-      heightLeft -= pageHeight - margin * 2;
-
-      while (heightLeft > 0) {
-        position = heightLeft - printHeight + margin;
-        pdf.addPage();
-        pdf.addImage(
-          imgData,
-          "PNG",
-          margin,
-          position,
-          printWidth,
-          printHeight,
-          undefined,
-          "FAST",
-        );
-        heightLeft -= pageHeight - margin * 2;
+        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
       }
 
       const filename = `Admissions_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
       pdf.save(filename);
 
-      CommonMessage("success", "PDF downloaded successfully!");
+      CommonMessage(
+        "success",
+        "Admissions PDF report downloaded successfully!",
+      );
     } catch (error) {
       console.error("PDF export error:", error);
-      CommonMessage("error", "Failed to generate PDF. Please try again.");
+      CommonMessage("error", "Failed to generate PDF report");
     } finally {
       setIsExporting(false);
     }
@@ -1388,7 +3456,7 @@ export default function AdmissionReport({
       admissionReportData.topCourses.forEach((c) => {
         rows.push([
           c.rank,
-          c.name,
+          c.course_name,
           c.category,
           c.count,
           `${c.share}%`,
@@ -1637,23 +3705,7 @@ export default function AdmissionReport({
                   labelMarginTop="0px"
                   labelFontSize="11px"
                   options={regionOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedRegionId(value);
-                    setSelectedBranchId(null);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    fetchCounselorUsersData({
-                      regionId: value,
-                      branchId: null,
-                    });
-                    if (value) {
-                      getBranchesData(value);
-                    } else {
-                      setFilterBranchOptions([]);
-                    }
-                  }}
+                  onChange={(e) => handleRegionFilterChange(e.target.value)}
                   value={selectedRegionId}
                   disableClearable={isRegionDisabled ? true : false}
                   disabled={isRegionDisabled}
@@ -1668,17 +3720,7 @@ export default function AdmissionReport({
                   labelMarginTop="0px"
                   labelFontSize="11px"
                   options={filterBranchOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedBranchId(value);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    fetchCounselorUsersData({
-                      regionId: selectedRegionId,
-                      branchId: value,
-                    });
-                  }}
+                  onChange={(e) => handleBranchFilterChange(e.target.value)}
                   value={selectedBranchId}
                   disableClearable={false}
                   disabled={selectedRegionId == 3 ? true : false}
@@ -1710,39 +3752,7 @@ export default function AdmissionReport({
       {isLoading ? (
         <AdmissionReportSkeleton />
       ) : (
-        <div
-          ref={reportContentRef}
-          className={`presales_printable_content ${isExporting ? "is_exporting_pdf" : ""}`}
-        >
-          {/* Dedicated PDF Export Header Banner */}
-          {isExporting && (
-            <div className="presales_pdf_export_banner">
-              <div className="presales_pdf_banner_top">
-                <div>
-                  <h1 className="presales_pdf_banner_title">
-                    ACTE CRM — Admissions Analytics Report
-                  </h1>
-                  <p className="presales_pdf_banner_subtitle">
-                    Official enrollment analytics, best-selling courses demand
-                    report, and onboarding lifecycle tracking.
-                  </p>
-                </div>
-                <div className="presales_pdf_banner_meta">
-                  <div>
-                    <strong>Date Period:</strong>{" "}
-                    {selectedDates?.[0]
-                      ? `${moment(selectedDates[0]).format("DD/MM/YYYY")} to ${moment(selectedDates[1]).format("DD/MM/YYYY")}`
-                      : "Current Period"}
-                  </div>
-                  <div>
-                    <strong>Generated:</strong>{" "}
-                    {moment().format("DD MMM YYYY, hh:mm A")}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
+        <div ref={reportContentRef} className="presales_printable_content">
           {/* ====================================================================
               1. Admission Summary (Executive KPI Cards)
               ==================================================================== */}
@@ -1884,39 +3894,68 @@ export default function AdmissionReport({
           <div className="presales_section_header" style={{ marginTop: 28 }}>
             <h2 className="presales_section_title">
               <TbTargetArrow style={{ color: "#059669" }} size={19} />{" "}
-              {selectedRegionId
-                ? "Branch-Wise Admission Summary"
-                : "Admission Summary & Regional Distribution"}
+              {selectedBranchId &&
+              !(
+                selectedRegionId == 3 ||
+                String(selectedRegionId).toLowerCase() === "hub"
+              )
+                ? "Admission Summary"
+                : selectedRegionId
+                  ? selectedRegionId == 3 ||
+                    String(selectedRegionId).toLowerCase() === "hub"
+                    ? "Admission Summary & Regional Distribution"
+                    : "Branch-Wise Admission Summary"
+                  : "Admission Summary & Regional Distribution"}
             </h2>
             <span
               className="presales_section_title_badge"
               style={{ background: "#ecfdf5", color: "#059669" }}
             >
-              {selectedRegionId
-                ? "Overall & Branch Divisions"
-                : "Overall & Regional Divisions"}
+              {selectedBranchId &&
+              !(
+                selectedRegionId == 3 ||
+                String(selectedRegionId).toLowerCase() === "hub"
+              )
+                ? "Region & Branch Divisions"
+                : selectedRegionId
+                  ? selectedRegionId == 3 ||
+                    String(selectedRegionId).toLowerCase() === "hub"
+                    ? "Overall & Regional Divisions"
+                    : "Overall & Branch Divisions"
+                  : "Overall & Regional Divisions"}
             </span>
           </div>
 
           <div className="presales_funnel_container">
-            <Row
-              gutter={[16, 16]}
-              style={isExporting ? { alignItems: "flex-start" } : undefined}
-            >
+            <Row gutter={[16, 16]}>
               {regionalCardsData.map((card) => {
                 const maxCount = card.users?.[0]?.count || 1;
                 const cardColor = card.color || "#059669";
+                const isClickable = card.id.startsWith("region-")
+                  ? !isRegionDisabled
+                  : card.id.startsWith("branch-")
+                    ? selectedRegionId != 3
+                    : Boolean(
+                        selectedBranchId ||
+                        (!isRegionDisabled && selectedRegionId),
+                      );
+                const isCardSelected =
+                  (card.id.startsWith("region-") &&
+                    String(selectedRegionId) === String(card.regionId)) ||
+                  (card.id.startsWith("branch-") &&
+                    String(selectedBranchId) === String(card.branchId));
 
                 return (
                   <Col xs={24} sm={12} lg={6} key={card.id}>
                     <div
                       className="presales_funnel_step"
                       style={{
-                        height: isExporting ? "auto" : 310,
+                        height: 310,
                         minHeight: 310,
                         padding: "14px 12px",
                         display: "flex",
                         flexDirection: "column",
+                        cursor: "default",
                       }}
                     >
                       <div
@@ -1965,11 +4004,9 @@ export default function AdmissionReport({
                       <div
                         className="presales_funnel_subitems admission_subitems_scroll"
                         style={{
-                          flex: isExporting ? "none" : 1,
+                          flex: 1,
                           minHeight: 0,
-                          overflowY: isExporting ? "visible" : "auto",
-                          maxHeight: isExporting ? "none" : undefined,
-                          height: isExporting ? "auto" : undefined,
+                          overflowY: "auto",
                           paddingRight: 4,
                           marginTop: 8,
                           borderTop: "1px solid #eef2f6",
@@ -2411,6 +4448,36 @@ export default function AdmissionReport({
           </Row>
         </div>
       )}
+
+      {/* Dedicated Off-Screen High-Resolution PDF Export Container */}
+      <div
+        ref={pdfExportRef}
+        style={{
+          position: "fixed",
+          left: "-99999px",
+          top: 0,
+          width: 800,
+          background: "#ffffff",
+          zIndex: -1,
+          pointerEvents: "none",
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+        }}
+      >
+        {isExporting && (
+          <AdmissionPdfExportTemplate
+            admissionReportData={admissionReportData}
+            regionalCardsData={regionalCardsData}
+            selectedDates={selectedDates}
+            selectedModeOfTraining={selectedModeOfTraining}
+            selectedRegionId={selectedRegionId}
+            selectedBranchId={selectedBranchId}
+            regionOptions={regionOptions}
+            filterBranchOptions={filterBranchOptions}
+            courseFilterType={courseFilterType}
+          />
+        )}
+      </div>
     </div>
   );
 }
