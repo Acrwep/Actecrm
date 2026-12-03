@@ -49,7 +49,7 @@ export default function CommonDoubleMonthPicker({
           onChange={handleRangeChange}
           disabledDate={disabledDate}
           allowClear={false}
-          style={{ height: "34px", width: "100%", fontSize: "1px" }}
+          style={{ height: "34px", width: "100%" }}
         />
       </Space>
     </div>
