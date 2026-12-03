@@ -41,11 +41,16 @@ import { FaRupeeSign } from "react-icons/fa";
 import { HiOutlineBuildingOffice2, HiOutlineSparkles } from "react-icons/hi2";
 import { TbTargetArrow } from "react-icons/tb";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
+import CommonDoubleMonthPicker from "../Common/CommonDoubleMonthPicker";
 import CommonSelectField from "../Common/CommonSelectField";
 import CommonMultiSelectField from "../Common/CommonMultiSelectField";
 import CommonTable from "../Common/CommonTable";
 import { CommonMessage } from "../Common/CommonMessage";
-import { getCurrentandPreviousweekDate } from "../Common/Validation";
+import {
+  customizeStartDateAndEndDate,
+  getCurrentandPreviousweekDate,
+  getLast3Months,
+} from "../Common/Validation";
 import {
   getAccountsDetailsReports,
   getBranches,
@@ -270,12 +275,62 @@ function AccountsDetailsSkeleton() {
   );
 }
 
-const getEntityDailyColumns = (includeCustomers = false) => [
+// Normalizes either a date-wise entry ({ date }) or a month-wise entry ({ month, year, start_date, end_date }).
+const getReportPeriodMeta = (day, idx) => {
+  if (day?.month) {
+    const rawMonth = String(day.month).trim();
+    const rawYear = day.year ? String(day.year).trim() : "";
+    const monthMoment = moment(
+      `${rawMonth} ${rawYear}`.trim(),
+      ["MMMM YYYY", "MMM YYYY", "MMMM", "MMM"],
+      true,
+    );
+    const displayDate = rawYear ? `${rawMonth} ${rawYear}` : rawMonth;
+    const shortDate = monthMoment.isValid()
+      ? monthMoment.format("MMM YYYY")
+      : `${rawMonth.slice(0, 3)}${rawYear ? ` ${rawYear}` : ""}`;
+    const cycleLabel =
+      day.start_date && day.end_date
+        ? `${moment(day.start_date).format("DD MMM")} - ${moment(day.end_date).format("DD MMM")}`
+        : "";
+    const sortKey =
+      day.start_date ||
+      day.end_date ||
+      (monthMoment.isValid() ? monthMoment.format("YYYY-MM-DD") : displayDate);
+
+    return {
+      key: `${rawYear}-${rawMonth}-${day.start_date || idx}`,
+      sortKey,
+      displayDate,
+      shortDate,
+      weekday: cycleLabel,
+      excelDate: displayDate,
+      excelCol: shortDate,
+    };
+  }
+
+  const dayMoment = day?.date ? moment(day.date) : null;
+  const displayDate = dayMoment ? dayMoment.format("DD MMM YYYY") : "-";
+  return {
+    key: day?.date || `day-${idx}`,
+    sortKey: day?.date,
+    displayDate,
+    shortDate: dayMoment ? dayMoment.format("DD MMM YY") : "-",
+    weekday: dayMoment ? dayMoment.format("ddd") : "",
+    excelDate: day?.date,
+    excelCol: day?.date ? moment(day.date).format("DD-MMM-YY") : displayDate,
+  };
+};
+
+const getEntityDailyColumns = (
+  includeCustomers = false,
+  isMonthWise = false,
+) => [
   {
-    title: "Date",
+    title: isMonthWise ? "Month" : "Date",
     dataIndex: "displayDate",
     key: "date",
-    width: 155,
+    width: isMonthWise ? 210 : 155,
     sorter: (a, b) => String(a.date || "").localeCompare(String(b.date || "")),
     render: (text, r) => (
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -376,7 +431,7 @@ const getEntityDailyColumns = (includeCustomers = false) => [
   },
 ];
 
-function BranchExpandedPanel({ branch }) {
+function BranchExpandedPanel({ branch, isMonthWise = false }) {
   const [innerTab, setInnerTab] = useState("daily");
 
   const dailyData = useMemo(() => {
@@ -424,7 +479,10 @@ function BranchExpandedPanel({ branch }) {
             onClick={() => setInnerTab("daily")}
           >
             <FiCalendar size={12} />
-            <span>Date-Wise Data ({dailyData.length})</span>
+            <span>
+              {isMonthWise ? "Month-Wise Data" : "Date-Wise Data"} (
+              {dailyData.length})
+            </span>
           </button>
           <button
             type="button"
@@ -451,7 +509,7 @@ function BranchExpandedPanel({ branch }) {
           sticky={false}
           tableLayout="auto"
           dataSource={dailyData}
-          columns={getEntityDailyColumns(true)}
+          columns={getEntityDailyColumns(true, isMonthWise)}
           pagination={{
             pageSize: 10,
             showSizeChanger: true,
@@ -526,7 +584,7 @@ function BranchExpandedPanel({ branch }) {
   );
 }
 
-function CounsellorExpandedPanel({ counsellor }) {
+function CounsellorExpandedPanel({ counsellor, isMonthWise = false }) {
   const dailyData = useMemo(() => {
     const list = counsellor?.dailyHistory || [];
     return list;
@@ -555,7 +613,7 @@ function CounsellorExpandedPanel({ counsellor }) {
         }}
       >
         <div style={{ fontSize: "12px", fontWeight: 600, color: "#1e293b" }}>
-          Date-Wise Activity —{" "}
+          {isMonthWise ? "Month-Wise Activity" : "Date-Wise Activity"} —{" "}
           <span style={{ color: "#4f46e5", fontFamily: "monospace" }}>
             {counsellor?.view_user_id}
           </span>{" "}
@@ -563,7 +621,7 @@ function CounsellorExpandedPanel({ counsellor }) {
         </div>
 
         <span style={{ fontSize: "11.5px", fontWeight: 600, color: "#64748b" }}>
-          {dailyData.length} Days
+          {dailyData.length} {isMonthWise ? "Months" : "Days"}
         </span>
       </div>
 
@@ -575,7 +633,7 @@ function CounsellorExpandedPanel({ counsellor }) {
         sticky={false}
         tableLayout="auto"
         dataSource={dailyData}
-        columns={getEntityDailyColumns(false)}
+        columns={getEntityDailyColumns(false, isMonthWise)}
         pagination={{
           pageSize: 10,
           showSizeChanger: true,
@@ -984,6 +1042,9 @@ export default function AccountsDetailsReport({
   const [convenienceFeesType, setConvenienceFeesType] = useState(
     initialConvenienceFees || "Yes",
   );
+  const [dateType, setDateType] = useState("date");
+  const [selectedMonths, setSelectedMonths] = useState(() => getLast3Months());
+  const isMonthWise = dateType === "month";
   const [selectedRegionId, setSelectedRegionId] = useState(
     roleRegionConfig.disabled ? roleRegionConfig.regionId : initialRegionId,
   );
@@ -1162,6 +1223,8 @@ export default function AccountsDetailsReport({
       overrides.user_ids !== undefined
         ? overrides.user_ids
         : selectedUserIdRef.current || [];
+    const activeDateType =
+      overrides.dateType !== undefined ? overrides.dateType : dateType;
 
     setIsLoading(true);
     const payload = {
@@ -1169,6 +1232,7 @@ export default function AccountsDetailsReport({
         ? moment(startDate).format("YYYY-MM-DD")
         : undefined,
       end_date: endDate ? moment(endDate).format("YYYY-MM-DD") : undefined,
+      ...(activeDateType === "month" && { date_type: "month" }),
       ...(regionId && { region_id: regionId }),
       ...(branchId && { branch_id: branchId }),
       user_ids: Array.isArray(users) && users.length >= 1 ? users : [],
@@ -1178,9 +1242,15 @@ export default function AccountsDetailsReport({
     try {
       const response = await getAccountsDetailsReports(payload);
       const list =
-        response?.data?.data?.date_wise_reports ||
-        response?.data?.date_wise_reports ||
-        [];
+        activeDateType === "month"
+          ? response?.data?.data?.month_wise_reports ||
+            response?.data?.month_wise_reports ||
+            response?.data?.data?.date_wise_reports ||
+            response?.data?.date_wise_reports ||
+            []
+          : response?.data?.data?.date_wise_reports ||
+            response?.data?.date_wise_reports ||
+            [];
       setRawDateWiseReports(Array.isArray(list) ? list : []);
     } catch (error) {
       console.error("getAccountsDetailsReports error:", error);
@@ -1230,12 +1300,15 @@ export default function AccountsDetailsReport({
   const handleRefresh = () => {
     setIsRefreshing(true);
     const defaultDates = getCurrentandPreviousweekDate();
+    setDateType("date");
+    setSelectedMonths(getLast3Months());
     setSelectedDates(defaultDates);
     const roleConfig = getRoleBasedRegionConfig();
     setSelectedRegionId(roleConfig.regionId);
     setSelectedBranchId(null);
     setConvenienceFeesType("Yes");
     setSearchQuery("");
+    setDailyPagination((prev) => ({ ...prev, page: 1 }));
     prevSelectedUserIdRef.current = "[]";
     selectedUserIdRef.current = [];
     setSelectedUserId([]);
@@ -1247,6 +1320,7 @@ export default function AccountsDetailsReport({
     }
     fetchUsersDropdown(roleConfig.regionId, null);
     fetchDetailsData({
+      dateType: "date",
       startDate: defaultDates[0],
       endDate: defaultDates[1],
       convenienceFeesType: "Yes",
@@ -1254,6 +1328,33 @@ export default function AccountsDetailsReport({
       branchId: null,
       user_ids: [],
     });
+  };
+
+  const handleDateTypeChange = (nextType) => {
+    if (nextType === dateType) return;
+    matrixTooltipRef.current?.hide();
+    setDateType(nextType);
+    setDailyPagination((prev) => ({ ...prev, page: 1 }));
+
+    if (nextType === "month") {
+      const defaultMonths = getLast3Months();
+      const customDates = customizeStartDateAndEndDate(defaultMonths);
+      setSelectedMonths(defaultMonths);
+      setSelectedDates(customDates);
+      fetchDetailsData({
+        dateType: "month",
+        startDate: customDates[0],
+        endDate: customDates[1],
+      });
+    } else {
+      const defaultDates = getCurrentandPreviousweekDate();
+      setSelectedDates(defaultDates);
+      fetchDetailsData({
+        dateType: "date",
+        startDate: defaultDates[0],
+        endDate: defaultDates[1],
+      });
+    }
   };
 
   const handleSelectUser = (e) => {
@@ -1454,13 +1555,15 @@ export default function AccountsDetailsReport({
         })),
       }));
 
-      const dayMoment = day.date ? moment(day.date) : null;
+      const periodMeta = getReportPeriodMeta(day, dayIdx);
       dailySummary.push({
-        key: day.date || `day-${dayIdx}`,
-        date: day.date,
-        displayDate: dayMoment ? dayMoment.format("DD MMM YYYY") : "-",
-        shortDate: dayMoment ? dayMoment.format("DD MMM YY") : "-",
-        weekday: dayMoment ? dayMoment.format("ddd") : "",
+        key: periodMeta.key,
+        date: periodMeta.sortKey,
+        displayDate: periodMeta.displayDate,
+        shortDate: periodMeta.shortDate,
+        weekday: periodMeta.weekday,
+        excelDate: periodMeta.excelDate,
+        excelCol: periodMeta.excelCol,
         sale_volume: svData.total,
         customer_count: svData.customerCount,
         course_fees: courseFees,
@@ -1477,12 +1580,13 @@ export default function AccountsDetailsReport({
         regions: dayRegions,
       });
 
-      // Accumulate Branches & Users across days (including per-date maps!)
-      const dayKeyStr = day.date || `day-${dayIdx}`;
-      const dayDisplayStr = day.date
-        ? moment(day.date).format("DD MMM YYYY")
-        : "-";
-      const dayWeekdayStr = day.date ? moment(day.date).format("ddd") : "";
+      // Accumulate Branches & Users across days/months (including per-period maps)
+      const dayKeyStr = periodMeta.key;
+      const dayDisplayStr = periodMeta.displayDate;
+      const dayShortStr = periodMeta.shortDate;
+      const dayWeekdayStr = periodMeta.weekday;
+      const daySortKeyStr = periodMeta.sortKey;
+      const dayExcelColStr = periodMeta.excelCol;
 
       METRIC_KEYS.forEach(({ key, newKey }) => {
         const res = extractMetricDayData(
@@ -1528,9 +1632,11 @@ export default function AccountsDetailsReport({
             if (!branchesMap[brId].dailyMap[dayKeyStr]) {
               branchesMap[brId].dailyMap[dayKeyStr] = {
                 key: `${brId}-${dayKeyStr}`,
-                date: day.date,
+                date: daySortKeyStr,
                 displayDate: dayDisplayStr,
+                shortDate: dayShortStr,
                 weekday: dayWeekdayStr,
+                excelCol: dayExcelColStr,
                 branch_id: brId,
                 branch_name: brName,
                 region_name: regName,
@@ -1579,9 +1685,11 @@ export default function AccountsDetailsReport({
               if (!usersMap[uId].dailyMap[dayKeyStr]) {
                 usersMap[uId].dailyMap[dayKeyStr] = {
                   key: `${uId}-${dayKeyStr}`,
-                  date: day.date,
+                  date: daySortKeyStr,
                   displayDate: dayDisplayStr,
+                  shortDate: dayShortStr,
                   weekday: dayWeekdayStr,
+                  excelCol: dayExcelColStr,
                   user_id: uId,
                   view_user_id: viewId,
                   user_name: uName,
@@ -1866,8 +1974,9 @@ export default function AccountsDetailsReport({
 
       const dailyRows = (parsedData.dailySummary || []).map((d, idx) => ({
         "S.No": idx + 1,
-        Date: d.date,
-        Day: d.weekday,
+        ...(isMonthWise
+          ? { Month: d.displayDate, Cycle: d.weekday }
+          : { Date: d.date, Day: d.weekday }),
         "Sale Volume": d.sale_volume,
         Customers: d.customer_count,
         "Course Fees": d.course_fees,
@@ -1884,7 +1993,7 @@ export default function AccountsDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(dailyRows),
-        "Date-Wise Ledger",
+        isMonthWise ? "Month-Wise Ledger" : "Date-Wise Ledger",
       );
 
       const branchRows = (parsedData.allBranches || []).map((b, idx) => ({
@@ -1936,9 +2045,9 @@ export default function AccountsDetailsReport({
           [`Total (${exportMetricLabel})`]: b[matrixMetric] || 0,
         };
         matrixDatesForBranches.forEach((d) => {
-          const colLabel = d.date
-            ? moment(d.date).format("DD-MMM-YY")
-            : d.displayDate;
+          const colLabel =
+            d.excelCol ||
+            (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
           rowObj[colLabel] = b.dailyMap?.[d.key]?.[matrixMetric] || 0;
         });
         return rowObj;
@@ -1946,7 +2055,7 @@ export default function AccountsDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(branchHorizontalRows),
-        "Branch Date-Wise",
+        isMonthWise ? "Branch Month-Wise" : "Branch Date-Wise",
       );
 
       const userHorizontalRows = filteredCounsellors.map((u, idx) => {
@@ -1959,9 +2068,9 @@ export default function AccountsDetailsReport({
           [`Total (${exportMetricLabel})`]: u[matrixMetric] || 0,
         };
         matrixDatesForCounsellors.forEach((d) => {
-          const colLabel = d.date
-            ? moment(d.date).format("DD-MMM-YY")
-            : d.displayDate;
+          const colLabel =
+            d.excelCol ||
+            (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
           rowObj[colLabel] = u.dailyMap?.[d.key]?.[matrixMetric] || 0;
         });
         return rowObj;
@@ -1969,7 +2078,7 @@ export default function AccountsDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(userHorizontalRows),
-        "User Date-Wise",
+        isMonthWise ? "User Month-Wise" : "User Date-Wise",
       );
 
       const sStr = selectedDates?.[0]
@@ -1978,7 +2087,10 @@ export default function AccountsDetailsReport({
       const eStr = selectedDates?.[1]
         ? moment(selectedDates[1]).format("DD-MMM-YYYY")
         : "End";
-      XLSX.writeFile(wb, `Accounts Detailed Report ${sStr} to ${eStr}.xlsx`);
+      XLSX.writeFile(
+        wb,
+        `Accounts ${isMonthWise ? "Month-Wise " : ""}Detailed Report ${sStr} to ${eStr}.xlsx`,
+      );
       CommonMessage("success", "Spreadsheet downloaded successfully!");
     } catch (err) {
       console.error("Excel export error:", err);
@@ -2087,7 +2199,7 @@ export default function AccountsDetailsReport({
           <div className="presales_export_text_box">
             <span className="presales_export_title">Download as Excel</span>
             <span className="presales_export_desc">
-              Date-wise, Branch & User sheets
+              {isMonthWise ? "Month-wise" : "Date-wise"}, Branch & User sheets
             </span>
           </div>
         </div>
@@ -2158,10 +2270,10 @@ export default function AccountsDetailsReport({
   const dailyColumns = useMemo(
     () => [
       {
-        title: "Date",
+        title: isMonthWise ? "Month" : "Date",
         dataIndex: "displayDate",
         key: "date",
-        width: 150,
+        width: isMonthWise ? 215 : 150,
         fixed: "left",
         render: (text, r) => (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2311,7 +2423,7 @@ export default function AccountsDetailsReport({
         ),
       },
     ],
-    [],
+    [isMonthWise],
   );
 
   const branchColumns = useMemo(
@@ -2865,34 +2977,64 @@ export default function AccountsDetailsReport({
       </div>
 
       {/* ====================================================================
-          2. Accounts Top-Level Tabs: Summary | Detailed
+          2. Accounts Top-Level Tabs: Summary | Detailed + Date Type Filter
           ==================================================================== */}
-      <div className="accounts_main_tabs_bar">
-        <button
-          type="button"
-          className="accounts_main_tab_btn"
-          onClick={() =>
-            onSwitchTab &&
-            onSwitchTab("summary", {
-              selectedDates,
-              convenienceFeesType,
-              selectedRegionId,
-              selectedBranchId,
-              selectedUserId: selectedUserIdRef.current || selectedUserId,
-            })
-          }
-        >
-          <FiBarChart2 size={15} />
-          <span>Summary</span>
-        </button>
-        <button
-          type="button"
-          className="accounts_main_tab_btn active"
-          onClick={() => onSwitchTab && onSwitchTab("detailed")}
-        >
-          <FiFileText size={15} />
-          <span>Detailed</span>
-        </button>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
+        <div className="accounts_main_tabs_bar" style={{ margin: 0 }}>
+          <button
+            type="button"
+            className="accounts_main_tab_btn"
+            onClick={() =>
+              onSwitchTab &&
+              onSwitchTab("summary", {
+                selectedDates,
+                convenienceFeesType,
+                selectedRegionId,
+                selectedBranchId,
+                selectedUserId: selectedUserIdRef.current || selectedUserId,
+              })
+            }
+          >
+            <FiBarChart2 size={15} />
+            <span>Summary</span>
+          </button>
+          <button
+            type="button"
+            className="accounts_main_tab_btn active"
+            onClick={() => onSwitchTab && onSwitchTab("detailed")}
+          >
+            <FiFileText size={15} />
+            <span>Detailed</span>
+          </button>
+        </div>
+
+        <div className="postsales_datetype_box" style={{ width: "auto" }}>
+          <div className="postsales_datetype_toggle">
+            <button
+              type="button"
+              className={`postsales_toggle_btn ${dateType === "date" ? "active" : ""}`}
+              onClick={() => handleDateTypeChange("date")}
+            >
+              Date-Wise
+            </button>
+            <button
+              type="button"
+              className={`postsales_toggle_btn ${dateType === "month" ? "active" : ""}`}
+              onClick={() => handleDateTypeChange("month")}
+            >
+              Month-Wise
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* ====================================================================
@@ -2923,18 +3065,52 @@ export default function AccountsDetailsReport({
             </Col>
 
             <Col flex="1.5 1 0%">
-              <CommonMuiCustomDatePicker
-                label="Filter by Date"
-                width="100%"
-                value={selectedDates}
-                onDateChange={(dates) => {
-                  setSelectedDates(dates);
-                  fetchDetailsData({
-                    startDate: dates?.[0],
-                    endDate: dates?.[1],
-                  });
-                }}
-              />
+              {isMonthWise ? (
+                <CommonDoubleMonthPicker
+                  label="Select Months"
+                  value={selectedMonths}
+                  onChange={(dates) => {
+                    if (dates && dates.length === 2 && dates[0] && dates[1]) {
+                      setSelectedMonths([
+                        dates[0].format("YYYY-MM"),
+                        dates[1].format("YYYY-MM"),
+                      ]);
+                      const customizeDate = customizeStartDateAndEndDate(dates);
+                      setSelectedDates(customizeDate);
+                      fetchDetailsData({
+                        dateType: "month",
+                        startDate: customizeDate[0],
+                        endDate: customizeDate[1],
+                      });
+                    } else {
+                      const fallbackMonths = getLast3Months();
+                      const customizeDate =
+                        customizeStartDateAndEndDate(fallbackMonths);
+                      setSelectedMonths(fallbackMonths);
+                      setSelectedDates(customizeDate);
+                      fetchDetailsData({
+                        dateType: "month",
+                        startDate: customizeDate[0],
+                        endDate: customizeDate[1],
+                      });
+                    }
+                  }}
+                />
+              ) : (
+                <CommonMuiCustomDatePicker
+                  label="Filter by Date"
+                  width="100%"
+                  value={selectedDates}
+                  onDateChange={(dates) => {
+                    setSelectedDates(dates);
+                    fetchDetailsData({
+                      dateType: "date",
+                      startDate: dates?.[0],
+                      endDate: dates?.[1],
+                    });
+                  }}
+                />
+              )}
             </Col>
 
             {downlineUsers.length >= 2 && (
@@ -3161,7 +3337,8 @@ export default function AccountsDetailsReport({
                       border: "1px solid #ddd6fe",
                     }}
                   >
-                    Daily Avg: {formatINR(parsedData.totals.daily_coll_avg)}
+                    {isMonthWise ? "Monthly Avg" : "Daily Avg"}:{" "}
+                    {formatINR(parsedData.totals.daily_coll_avg)}
                   </span>
                 </div>
               </div>
@@ -3320,7 +3497,9 @@ export default function AccountsDetailsReport({
                   onClick={() => handleSubTabChange("daily")}
                 >
                   <FiCalendar size={14} />
-                  <span>Date-Wise Ledger</span>
+                  <span>
+                    {isMonthWise ? "Month-Wise Ledger" : "Date-Wise Ledger"}
+                  </span>
                   <span className="accounts_details_count_pill">
                     {filteredDaily.length}
                   </span>
@@ -3383,7 +3562,7 @@ export default function AccountsDetailsReport({
                       style={{ padding: "4px 12px", fontSize: "12px" }}
                       onClick={() => handleViewModeChange(uiSubTab, "datewise")}
                     >
-                      Date-Wise
+                      {isMonthWise ? "Month-Wise" : "Date-Wise"}
                     </button>
                   </div>
                 )}
@@ -3392,7 +3571,9 @@ export default function AccountsDetailsReport({
                   prefix={<FiSearch style={{ color: "#94a3b8" }} />}
                   placeholder={
                     uiSubTab === "daily"
-                      ? "Search date or day..."
+                      ? isMonthWise
+                        ? "Search month or cycle..."
+                        : "Search date or day..."
                       : uiSubTab === "branches"
                         ? "Search branch or region..."
                         : "Search user, ID or branch..."
@@ -3477,8 +3658,8 @@ export default function AccountsDetailsReport({
                   }}
                 >
                   {uiSubTab === "branches"
-                    ? `${matrixDatesForBranches.length} horizontal date columns (hover any amount for full breakdown)`
-                    : `${matrixDatesForCounsellors.length} horizontal date columns (hover any amount for full breakdown)`}
+                    ? `${matrixDatesForBranches.length} horizontal ${isMonthWise ? "month" : "date"} columns (hover any amount for full breakdown)`
+                    : `${matrixDatesForCounsellors.length} horizontal ${isMonthWise ? "month" : "date"} columns (hover any amount for full breakdown)`}
                 </span>
               </div>
             )}
@@ -3506,7 +3687,9 @@ export default function AccountsDetailsReport({
                     page_number={dailyPagination.page}
                     totalPageNumber={filteredDaily.length}
                     pageSizeOptions={["10", "15", "31", "60"]}
-                    showTotal={(total) => `Showing ${total} Days`}
+                    showTotal={(total) =>
+                      `Showing ${total} ${isMonthWise ? "Months" : "Days"}`
+                    }
                     onPaginationChange={({ page, limit }) =>
                       setDailyPagination({ page, limit })
                     }
@@ -3837,7 +4020,10 @@ export default function AccountsDetailsReport({
                             </button>
                           ) : null,
                         expandedRowRender: (record) => (
-                          <BranchExpandedPanel branch={record} />
+                          <BranchExpandedPanel
+                            branch={record}
+                            isMonthWise={isMonthWise}
+                          />
                         ),
                       }}
                     />
@@ -4020,7 +4206,10 @@ export default function AccountsDetailsReport({
                             </button>
                           ) : null,
                         expandedRowRender: (record) => (
-                          <CounsellorExpandedPanel counsellor={record} />
+                          <CounsellorExpandedPanel
+                            counsellor={record}
+                            isMonthWise={isMonthWise}
+                          />
                         ),
                       }}
                     />
@@ -4261,7 +4450,9 @@ export default function AccountsDetailsReport({
                                 marginTop: 2,
                               }}
                             >
-                              Date-Wise Financial Audit Ledger
+                              {isMonthWise
+                                ? "Month-Wise Financial Audit Ledger"
+                                : "Date-Wise Financial Audit Ledger"}
                             </div>
                           </div>
                           <div
@@ -4349,8 +4540,8 @@ export default function AccountsDetailsReport({
                       </>
                     ) : (
                       renderPdfSectionHeader(
-                        `DATE-WISE FINANCIAL AUDIT LEDGER (${dChunkIdx + 1}/${dailyChunks.length})`,
-                        `${dailyList.length} Days Breakdown — Continued`,
+                        `${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} FINANCIAL AUDIT LEDGER (${dChunkIdx + 1}/${dailyChunks.length})`,
+                        `${dailyList.length} ${isMonthWise ? "Months" : "Days"} Breakdown — Continued`,
                         "#4f46e5",
                       )
                     )}
@@ -4365,7 +4556,7 @@ export default function AccountsDetailsReport({
                       <thead>
                         <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
                           <th style={{ padding: "6px 6px", textAlign: "left" }}>
-                            Date
+                            {isMonthWise ? "Month" : "Date"}
                           </th>
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
@@ -4419,7 +4610,8 @@ export default function AccountsDetailsReport({
                             }}
                           >
                             <td style={{ padding: "5px 6px", fontWeight: 600 }}>
-                              {d.displayDate} ({d.weekday})
+                              {d.displayDate}
+                              {d.weekday ? ` (${d.weekday})` : ""}
                             </td>
                             <td
                               style={{
@@ -4837,12 +5029,12 @@ export default function AccountsDetailsReport({
                   >
                     <div>
                       {renderPdfSectionHeader(
-                        `BRANCH BREAKDOWN — DATE-WISE (${activeMetricConfig.label.toUpperCase()})${
+                        `BRANCH BREAKDOWN — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} (${activeMetricConfig.label.toUpperCase()})${
                           branchDateBlocks.length > 1
                             ? ` • Group ${dBlockIdx + 1}/${branchDateBlocks.length}`
                             : ""
                         }`,
-                        `Horizontal Date Breakdown (${dRangeLabel})`,
+                        `Horizontal ${isMonthWise ? "Month" : "Date"} Breakdown (${dRangeLabel})`,
                         "#4f46e5",
                       )}
 
@@ -5288,7 +5480,7 @@ export default function AccountsDetailsReport({
                   >
                     <div>
                       {renderPdfSectionHeader(
-                        `USER LEDGER — DATE-WISE (${activeMetricConfig.label.toUpperCase()})${
+                        `USER LEDGER — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} (${activeMetricConfig.label.toUpperCase()})${
                           userDateBlocks.length > 1
                             ? ` • Group ${dBlockIdx + 1}/${userDateBlocks.length}`
                             : ""
@@ -5297,7 +5489,7 @@ export default function AccountsDetailsReport({
                             ? ` (${uChunkIdx + 1}/${userDateRowChunks.length})`
                             : ""
                         }`,
-                        `Horizontal Date Breakdown (${dRangeLabel})`,
+                        `Horizontal ${isMonthWise ? "Month" : "Date"} Breakdown (${dRangeLabel})`,
                         "#0f172a",
                       )}
 
