@@ -1585,9 +1585,13 @@ const AddNewLead = forwardRef(
                 { label: "Course", value: liveLeadItem?.course || "-" },
                 { label: "Training", value: liveLeadItem?.training || "-" },
                 {
+                  label: "Enrollment Timeline",
+                  value: liveLeadItem?.enrollment_timeline || "-",
+                },
+                {
                   label: "Comments",
                   value: liveLeadItem?.comments || "-",
-                  span: 24,
+                  span: 16,
                 },
               ].map((item, index) => (
                 <Col xs={24} sm={12} md={item.span || 8} key={index}>

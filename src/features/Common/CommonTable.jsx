@@ -45,17 +45,27 @@ const CommonTable = ({
   const [isBottomVisible, setIsBottomVisible] = useState(false);
   const [hasPageScrolled, setHasPageScrolled] = useState(false);
 
+  const getOuterScrollElement = (container) => {
+    if (!container) return null;
+    return (
+      container.querySelector(
+        ":scope > .ant-table-wrapper > .ant-spin-nested-loading > .ant-spin-container > .ant-table > .ant-table-container > .ant-table-body",
+      ) ||
+      container.querySelector(
+        ":scope > .ant-table-wrapper > .ant-spin-nested-loading > .ant-spin-container > .ant-table > .ant-table-container > .ant-table-content",
+      ) ||
+      container.querySelector(".ant-table-body") ||
+      container.querySelector(".ant-table-content")
+    );
+  };
+
   // Measure scroll widths
   useEffect(() => {
     const tableContainer = tableWrapperRef.current;
     if (!tableContainer) return;
 
-    const getScrollElement = () =>
-      tableContainer.querySelector(".ant-table-body") ||
-      tableContainer.querySelector(".ant-table-content");
-
     const updateWidths = () => {
-      const el = getScrollElement();
+      const el = getOuterScrollElement(tableContainer);
       if (el) {
         setScrollWidth(el.scrollWidth);
         setClientWidth(el.clientWidth);
@@ -69,69 +79,83 @@ const CommonTable = ({
     });
     resizeObserver.observe(tableContainer);
 
-    const observer = new MutationObserver(() => {
-      const el = getScrollElement();
-      if (el && el.firstElementChild) {
-        resizeObserver.observe(el.firstElementChild);
+    const observeInner = () => {
+      const el = getOuterScrollElement(tableContainer);
+      if (el) {
+        resizeObserver.observe(el);
+        if (el.firstElementChild) {
+          resizeObserver.observe(el.firstElementChild);
+        }
       }
+    };
+    observeInner();
+
+    const observer = new MutationObserver(() => {
+      observeInner();
       updateWidths();
     });
     observer.observe(tableContainer, { childList: true, subtree: true });
+    window.addEventListener("resize", updateWidths);
 
     return () => {
       resizeObserver.disconnect();
       observer.disconnect();
+      window.removeEventListener("resize", updateWidths);
     };
   }, [dataSource, columns]);
+
+  const showCustomScroll =
+    scrollWidth > clientWidth + 2 &&
+    !isBottomVisible &&
+    (!floatingScrollOnPageScroll || hasPageScrolled);
 
   // Sync scroll positions
   useEffect(() => {
     const tableContainer = tableWrapperRef.current;
     const customScroll = customScrollRef.current;
-    if (!tableContainer || !customScroll) return;
-
-    const getScrollElement = () =>
-      tableContainer.querySelector(".ant-table-body") ||
-      tableContainer.querySelector(".ant-table-content");
-
-    let isSyncingLeft = false;
-    let isSyncingRight = false;
+    if (!tableContainer || !customScroll || !showCustomScroll) return;
 
     const handleTableScroll = (e) => {
-      if (!isSyncingLeft) {
-        isSyncingRight = true;
-        customScroll.scrollLeft = e.target.scrollLeft;
+      const nextLeft = e.target.scrollLeft;
+      if (Math.abs(customScroll.scrollLeft - nextLeft) >= 1) {
+        customScroll.scrollLeft = nextLeft;
       }
-      isSyncingLeft = false;
     };
 
     const handleCustomScroll = (e) => {
-      const scrollEl = getScrollElement();
-      if (scrollEl && !isSyncingRight) {
-        isSyncingLeft = true;
-        scrollEl.scrollLeft = e.target.scrollLeft;
+      const currentScrollEl = getOuterScrollElement(tableContainer);
+      const nextLeft = e.target.scrollLeft;
+      if (
+        currentScrollEl &&
+        Math.abs(currentScrollEl.scrollLeft - nextLeft) >= 1
+      ) {
+        currentScrollEl.scrollLeft = nextLeft;
       }
-      isSyncingRight = false;
     };
 
-    customScroll.addEventListener("scroll", handleCustomScroll);
+    customScroll.addEventListener("scroll", handleCustomScroll, {
+      passive: true,
+    });
 
-    let scrollEl = getScrollElement();
+    let scrollEl = getOuterScrollElement(tableContainer);
     if (scrollEl) {
-      scrollEl.addEventListener("scroll", handleTableScroll);
-      // set initial sync in case it was already scrolled
+      scrollEl.addEventListener("scroll", handleTableScroll, { passive: true });
+      // Sync initial position immediately when custom bar mounts
       customScroll.scrollLeft = scrollEl.scrollLeft;
     }
 
     const observer = new MutationObserver(() => {
-      const newScrollEl = getScrollElement();
+      const newScrollEl = getOuterScrollElement(tableContainer);
       if (newScrollEl && newScrollEl !== scrollEl) {
         if (scrollEl) {
           scrollEl.removeEventListener("scroll", handleTableScroll);
         }
         scrollEl = newScrollEl;
         if (scrollEl) {
-          scrollEl.addEventListener("scroll", handleTableScroll);
+          scrollEl.addEventListener("scroll", handleTableScroll, {
+            passive: true,
+          });
+          customScroll.scrollLeft = scrollEl.scrollLeft;
         }
       }
     });
@@ -144,7 +168,7 @@ const CommonTable = ({
       }
       observer.disconnect();
     };
-  }, [scrollWidth, clientWidth, isBottomVisible]);
+  }, [scrollWidth, clientWidth, isBottomVisible, showCustomScroll]);
 
   // Intersection observer to hide custom scroll when native one is visible
   useEffect(() => {
@@ -177,11 +201,6 @@ const CommonTable = ({
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [floatingScrollOnPageScroll]);
-
-  const showCustomScroll =
-    scrollWidth > clientWidth + 2 &&
-    !isBottomVisible &&
-    (!floatingScrollOnPageScroll || hasPageScrolled);
 
   // Pagination logic (unchanged)
   useEffect(() => {
