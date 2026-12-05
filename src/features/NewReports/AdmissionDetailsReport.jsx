@@ -21,6 +21,7 @@ import {
   Table,
   Input,
   Tag,
+  message,
 } from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import {
@@ -35,6 +36,8 @@ import {
   FiChevronRight,
   FiChevronDown,
   FiTable,
+  FiLayers,
+  FiCompass,
 } from "react-icons/fi";
 import {
   HiOutlineAcademicCap,
@@ -43,11 +46,16 @@ import {
 } from "react-icons/hi2";
 import { TbTargetArrow } from "react-icons/tb";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
+import CommonDoubleMonthPicker from "../Common/CommonDoubleMonthPicker";
 import CommonSelectField from "../Common/CommonSelectField";
 import CommonMultiSelectField from "../Common/CommonMultiSelectField";
 import CommonTable from "../Common/CommonTable";
 import { CommonMessage } from "../Common/CommonMessage";
-import { getCurrentandPreviousweekDate } from "../Common/Validation";
+import {
+  customizeStartDateAndEndDate,
+  getCurrentandPreviousweekDate,
+  getLast3Months,
+} from "../Common/Validation";
 import {
   getAdmissionsDetailsReportsCounts,
   getBranches,
@@ -55,8 +63,7 @@ import {
 } from "../ApiService/action";
 import moment from "moment";
 import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
 import "./styles.css";
 
 const formatCount = (val) => {
@@ -65,6 +72,47 @@ const formatCount = (val) => {
 };
 
 const EMPTY_MATRIX_CELL = <span style={{ color: "#cbd5e1" }}>–</span>;
+
+// Groups chronologically ordered period entries into Sunday-to-Saturday calendar weeks (supporting partial start/end weeks).
+const groupDatesSundayToSaturday = (datesList, fallbackChunkSize = 7) => {
+  if (!Array.isArray(datesList) || datesList.length === 0) return [[]];
+  const groups = [];
+  let currentGroup = [];
+  let currentWeekKey = null;
+
+  datesList.forEach((d) => {
+    const rawDate = d?.date || d?.key;
+    const strictM = moment(rawDate, "YYYY-MM-DD", true);
+    const parsed = strictM.isValid() ? strictM : moment(rawDate);
+
+    if (!parsed.isValid()) {
+      if (currentGroup.length >= fallbackChunkSize) {
+        groups.push(currentGroup);
+        currentGroup = [];
+      }
+      currentWeekKey = null;
+      currentGroup.push(d);
+      return;
+    }
+
+    const sundayKey = parsed
+      .clone()
+      .subtract(parsed.day(), "days")
+      .format("YYYY-MM-DD");
+
+    if (currentWeekKey !== null && sundayKey !== currentWeekKey) {
+      groups.push(currentGroup);
+      currentGroup = [];
+    }
+    currentWeekKey = sundayKey;
+    currentGroup.push(d);
+  });
+
+  if (currentGroup.length > 0) {
+    groups.push(currentGroup);
+  }
+  return groups.length > 0 ? groups : [[]];
+};
 
 const SOURCE_FIELDS = [
   { key: "direct", label: "Direct", color: "#059669" },
@@ -76,23 +124,42 @@ const SOURCE_FIELDS = [
 ];
 
 const SUB_SOURCE_FIELDS = [
-  { key: "branch", label: "Branch" },
-  { key: "instant_form", label: "Instant Form" },
-  { key: "call_sub", label: "Call Sub", altKey: "reference" },
-  { key: "whatsapp_smo", label: "WhatsApp SMO" },
-  { key: "enquiry_form", label: "Enquiry Form" },
-  { key: "ivr", label: "IVR" },
-  { key: "whatsapp_website", label: "WhatsApp Web" },
-  { key: "google_ads", label: "Google Ads" },
+  { key: "ivr", label: "IVR", parent: "Call" },
+  { key: "branch", label: "Branch", parent: "Call" },
+  { key: "enquiry_form", label: "Enquiry Form", parent: "Website" },
+  { key: "whatsapp_website", label: "WhatsApp Web", parent: "Website" },
+  { key: "google_ads", label: "Google Ads", parent: "Website" },
+  { key: "instant_form", label: "Instant Form", parent: "SMO" },
+  { key: "call_sub", label: "Call Sub", altKey: "reference", parent: "SMO" },
+  { key: "whatsapp_smo", label: "WhatsApp SMO", parent: "SMO" },
 ];
 
+const toSafeCount = (val) => {
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.round(num) : 0;
+};
+
+const formatFallbackSourceLabel = (rawKey) =>
+  String(rawKey || "")
+    .replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
+
 const getSubSourceVal = (subSourcesObj, field) => {
-  if (!subSourcesObj) return 0;
-  if (subSourcesObj[field.key] !== undefined) {
-    return Number(subSourcesObj[field.key] || 0);
+  if (!subSourcesObj || typeof subSourcesObj !== "object") return 0;
+  if (
+    subSourcesObj[field.key] !== undefined &&
+    subSourcesObj[field.key] !== null
+  ) {
+    return toSafeCount(subSourcesObj[field.key]);
   }
-  if (field.altKey && subSourcesObj[field.altKey] !== undefined) {
-    return Number(subSourcesObj[field.altKey] || 0);
+  if (
+    field.altKey &&
+    subSourcesObj[field.altKey] !== undefined &&
+    subSourcesObj[field.altKey] !== null
+  ) {
+    return toSafeCount(subSourcesObj[field.altKey]);
   }
   return 0;
 };
@@ -207,29 +274,77 @@ const renderExpandIcon = ({
   ) : null;
 
 /**
- * Shared Date-Wise nested table columns for expanded Branch/User panels
+ * Normalizes either a date-wise entry ({ date }) or a month-wise entry ({ month, year, start_date, end_date }).
  */
-const getEntityDailyColumns = () => [
+const getReportPeriodMeta = (day, idx) => {
+  if (day?.month) {
+    const rawMonth = String(day.month).trim();
+    const rawYear = day.year ? String(day.year).trim() : "";
+    const monthMoment = moment(
+      `${rawMonth} ${rawYear}`.trim(),
+      ["MMMM YYYY", "MMM YYYY", "MMMM", "MMM"],
+      true,
+    );
+    const displayDate = rawYear ? `${rawMonth} ${rawYear}` : rawMonth;
+    const shortDate = monthMoment.isValid()
+      ? monthMoment.format("MMM YYYY")
+      : `${rawMonth.slice(0, 3)}${rawYear ? ` ${rawYear}` : ""}`;
+    const cycleLabel =
+      day.start_date && day.end_date
+        ? `${moment(day.start_date).format("DD MMM")} - ${moment(day.end_date).format("DD MMM")}`
+        : "";
+    const sortKey =
+      day.start_date ||
+      day.end_date ||
+      (monthMoment.isValid() ? monthMoment.format("YYYY-MM-DD") : displayDate);
+
+    return {
+      key: `${rawYear}-${rawMonth}-${day.start_date || idx}`,
+      sortKey,
+      displayDate,
+      shortDate,
+      weekday: cycleLabel,
+    };
+  }
+
+  const dateStr = day?.date || `Day-${idx + 1}`;
+  const mDate = moment(dateStr, "YYYY-MM-DD", true);
+  const displayDate = mDate.isValid() ? mDate.format("DD MMM YYYY") : dateStr;
+  return {
+    key: dateStr,
+    sortKey: dateStr,
+    displayDate,
+    shortDate: mDate.isValid() ? mDate.format("DD MMM") : displayDate,
+    weekday: mDate.isValid() ? mDate.format("ddd") : "",
+  };
+};
+
+/**
+ * Shared Date-Wise / Month-Wise nested table columns for expanded Branch/User panels
+ */
+const getEntityDailyColumns = (isMonthWise = false) => [
   {
-    title: "Date",
+    title: isMonthWise ? "Month" : "Date",
     dataIndex: "displayDate",
     key: "displayDate",
-    width: 150,
+    width: isMonthWise ? 210 : 150,
     render: (text, r) => (
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ fontWeight: 600, color: "#0f172a" }}>{text}</span>
-        <span
-          style={{
-            fontSize: "10.5px",
-            fontWeight: 600,
-            color: "#64748b",
-            background: "#f1f5f9",
-            padding: "1px 6px",
-            borderRadius: 4,
-          }}
-        >
-          {r.weekday}
-        </span>
+        {r.weekday && (
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: "#64748b",
+              background: "#f1f5f9",
+              padding: "1px 6px",
+              borderRadius: 4,
+            }}
+          >
+            {r.weekday}
+          </span>
+        )}
       </div>
     ),
   },
@@ -254,9 +369,223 @@ const getEntityDailyColumns = () => [
 ];
 
 /**
+ * Expanded row inside Lead Source & Sub-Source Summary view -> Date-Wise / Month-Wise Activity
+ */
+function SourceExpandedPanel({
+  record,
+  dailySummary = [],
+  periodTotals = {},
+  isMonthWise = false,
+  isSubSourceView = false,
+}) {
+  const accentColor = isSubSourceView ? "#059669" : record?.color || "#4f46e5";
+  const channelTotal = toSafeCount(record?.count);
+
+  const rows = useMemo(
+    () =>
+      (dailySummary || []).map((d) => {
+        const cnt = toSafeCount(record?.dailyMap?.[d.key]);
+        const periodTotal = toSafeCount(periodTotals?.[d.key]);
+        const pctOfChannel =
+          channelTotal > 0 ? ((cnt / channelTotal) * 100).toFixed(1) : "0.0";
+        const pctOfPeriod =
+          periodTotal > 0 ? ((cnt / periodTotal) * 100).toFixed(1) : "0.0";
+        return {
+          key: d.key,
+          displayDate: d.displayDate,
+          weekday: d.weekday,
+          count: cnt,
+          pctOfChannel,
+          periodTotal,
+          pctOfPeriod,
+        };
+      }),
+    [dailySummary, record, periodTotals, channelTotal],
+  );
+
+  const activePeriods = useMemo(
+    () => rows.filter((r) => r.count > 0).length,
+    [rows],
+  );
+
+  const expandedCols = useMemo(
+    () => [
+      {
+        title: isMonthWise ? "Month" : "Date",
+        dataIndex: "displayDate",
+        key: "displayDate",
+        width: 155,
+        render: (val, r) => (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontWeight: 600, color: "#1e293b" }}>{val}</span>
+            {!isMonthWise && r.weekday && (
+              <span
+                style={{
+                  fontSize: "10px",
+                  color: "#64748b",
+                  background: "#f1f5f9",
+                  padding: "1px 5px",
+                  borderRadius: 4,
+                }}
+              >
+                {r.weekday}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        title: `${record?.name || "Channel"} Admissions`,
+        dataIndex: "count",
+        key: "count",
+        align: "right",
+        sorter: (a, b) => a.count - b.count,
+        render: (val) => (
+          <span
+            style={{
+              fontWeight: 700,
+              color: val > 0 ? accentColor : "#94a3b8",
+            }}
+          >
+            {formatCount(val)}
+          </span>
+        ),
+      },
+      {
+        title: "% of Channel Total",
+        dataIndex: "pctOfChannel",
+        key: "pctOfChannel",
+        align: "center",
+        width: 145,
+        render: (val, r) => (
+          <span
+            style={{
+              fontWeight: 600,
+              color: r.count > 0 ? "#475569" : "#94a3b8",
+            }}
+          >
+            {val}%
+          </span>
+        ),
+      },
+      {
+        title: `All ${isSubSourceView ? "Sub-Sources" : "Sources"} (${isMonthWise ? "Month" : "Day"})`,
+        dataIndex: "periodTotal",
+        key: "periodTotal",
+        align: "right",
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#475569" }}>
+            {formatCount(val)}
+          </span>
+        ),
+      },
+      {
+        title: isMonthWise ? "Month Share" : "Day Share",
+        dataIndex: "pctOfPeriod",
+        key: "pctOfPeriod",
+        align: "center",
+        width: 120,
+        render: (val, r) => (
+          <Tag
+            style={{
+              margin: 0,
+              fontSize: "11px",
+              fontWeight: 600,
+              borderRadius: 6,
+              color: r.count > 0 ? accentColor : "#94a3b8",
+              background: r.count > 0 ? `${accentColor}12` : "#f8fafc",
+              borderColor: r.count > 0 ? `${accentColor}30` : "#e2e8f0",
+            }}
+          >
+            {val}%
+          </Tag>
+        ),
+      },
+    ],
+    [isMonthWise, isSubSourceView, record?.name, accentColor],
+  );
+
+  return (
+    <div
+      style={{
+        padding: "12px 16px 14px 36px",
+        background: "#f8fafc",
+        borderTop: "1px solid #eef2f6",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 10,
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span
+            style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}
+          >
+            {record?.name}
+          </span>
+          {isSubSourceView && record?.parent && (
+            <Tag
+              style={{
+                margin: 0,
+                fontSize: "10.5px",
+                fontWeight: 600,
+                borderRadius: 5,
+                color: "#475569",
+                background: "#ffffff",
+                borderColor: "#cbd5e1",
+              }}
+            >
+              {record.parent}
+            </Tag>
+          )}
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 600,
+              color: accentColor,
+              background: `${accentColor}14`,
+              padding: "2px 8px",
+              borderRadius: 999,
+            }}
+          >
+            {isMonthWise ? "Month-Wise Activity" : "Date-Wise Activity"} (
+            {activePeriods}/{rows.length} Active)
+          </span>
+        </div>
+        <span style={{ fontSize: "12px", fontWeight: 700, color: "#334155" }}>
+          Total:{" "}
+          <span style={{ color: accentColor }}>
+            {formatCount(channelTotal)}
+          </span>
+        </span>
+      </div>
+
+      <CommonTable
+        className="accounts_details_table accounts_nested_table"
+        rowKey="key"
+        checkBox="false"
+        sticky={false}
+        size="small"
+        tableLayout="auto"
+        disableLocalPagination={true}
+        columns={expandedCols}
+        dataSource={rows}
+        scroll={{ x: "max-content" }}
+      />
+    </div>
+  );
+}
+
+/**
  * Expanded row inside Branch Breakdown (Summary view) -> Date-Wise Data | Users
  */
-function BranchExpandedPanel({ branch }) {
+function BranchExpandedPanel({ branch, isMonthWise = false }) {
   const [innerTab, setInnerTab] = useState("daily");
 
   const dailyData = useMemo(() => {
@@ -305,7 +634,10 @@ function BranchExpandedPanel({ branch }) {
             onClick={() => setInnerTab("daily")}
           >
             <FiCalendar size={12} />
-            <span>Date-Wise Data ({dailyData.length})</span>
+            <span>
+              {isMonthWise ? "Month-Wise Data" : "Date-Wise Data"} (
+              {dailyData.length})
+            </span>
           </button>
           <button
             type="button"
@@ -326,13 +658,13 @@ function BranchExpandedPanel({ branch }) {
       {innerTab === "daily" ? (
         <CommonTable
           className="accounts_details_table accounts_nested_table"
-          rowKey="date"
+          rowKey={(r) => r.key || r.date}
           size="small"
           checkBox="false"
           sticky={false}
           tableLayout="auto"
           dataSource={dailyData}
-          columns={getEntityDailyColumns()}
+          columns={getEntityDailyColumns(isMonthWise)}
           pagination={{
             pageSize: 10,
             showSizeChanger: true,
@@ -407,7 +739,7 @@ function BranchExpandedPanel({ branch }) {
 /**
  * Expanded row inside User Ledger (Summary view) -> Day-by-Day Admissions
  */
-function UserExpandedPanel({ user }) {
+function UserExpandedPanel({ user, isMonthWise = false }) {
   const dailyData = useMemo(() => {
     const list = user?.dailyHistory || [];
     return list;
@@ -436,7 +768,7 @@ function UserExpandedPanel({ user }) {
         }}
       >
         <div style={{ fontSize: "12px", fontWeight: 600, color: "#1e293b" }}>
-          Date-Wise Activity —{" "}
+          {isMonthWise ? "Month-Wise Activity" : "Date-Wise Activity"} —{" "}
           <span style={{ color: "#4f46e5", fontFamily: "monospace" }}>
             {user?.view_user_id}
           </span>{" "}
@@ -444,19 +776,19 @@ function UserExpandedPanel({ user }) {
         </div>
 
         <span style={{ fontSize: "11.5px", fontWeight: 600, color: "#64748b" }}>
-          {dailyData.length} Days
+          {dailyData.length} {isMonthWise ? "Months" : "Days"}
         </span>
       </div>
 
       <CommonTable
         className="accounts_details_table accounts_nested_table"
-        rowKey="date"
+        rowKey={(r) => r.key || r.date}
         size="small"
         checkBox="false"
         sticky={false}
         tableLayout="auto"
         dataSource={dailyData}
-        columns={getEntityDailyColumns()}
+        columns={getEntityDailyColumns(isMonthWise)}
         pagination={{
           pageSize: 10,
           showSizeChanger: true,
@@ -769,6 +1101,9 @@ export default function AdmissionDetailsReport({
       ? summaryStartAndEndDate
       : getCurrentandPreviousweekDate(),
   );
+  const [dateType, setDateType] = useState("date");
+  const [selectedMonths, setSelectedMonths] = useState(() => getLast3Months());
+  const isMonthWise = dateType === "month";
   const [selectedModeOfTraining, setSelectedModeOfTraining] = useState(
     initialModeOfTraining || null,
   );
@@ -798,6 +1133,8 @@ export default function AdmissionDetailsReport({
   const [uiBranchViewMode, setUiBranchViewMode] = useState("grouped");
   const [userViewMode, setUserViewMode] = useState("grouped"); // "grouped" | "datewise"
   const [uiUserViewMode, setUiUserViewMode] = useState("grouped");
+  const [sourceBreakdownTab, setSourceBreakdownTab] = useState("sources"); // "sources" | "sub_sources"
+  const [sourceViewMode, setSourceViewMode] = useState("datewise"); // "datewise" | "grouped"
 
   const handleSubTabChange = useCallback(
     (nextTab) => {
@@ -929,6 +1266,8 @@ export default function AdmissionDetailsReport({
       overrides.user_ids !== undefined
         ? overrides.user_ids
         : selectedUserIdRef.current || [];
+    const activeDateType =
+      overrides.dateType !== undefined ? overrides.dateType : dateType;
 
     setIsLoading(true);
     const payload = {
@@ -936,6 +1275,7 @@ export default function AdmissionDetailsReport({
         ? moment(startDate).format("YYYY-MM-DD")
         : undefined,
       end_date: endDate ? moment(endDate).format("YYYY-MM-DD") : undefined,
+      ...(activeDateType === "month" && { date_type: "month" }),
       ...(modeOfClass && { mode_of_class: modeOfClass }),
       ...(regionId && { region: regionId }),
       ...(branchId && { branch: branchId }),
@@ -945,9 +1285,15 @@ export default function AdmissionDetailsReport({
     try {
       const response = await getAdmissionsDetailsReportsCounts(payload);
       const list =
-        response?.data?.data?.date_wise_reports ||
-        response?.data?.date_wise_reports ||
-        [];
+        activeDateType === "month"
+          ? response?.data?.data?.month_wise_reports ||
+            response?.data?.month_wise_reports ||
+            response?.data?.data?.date_wise_reports ||
+            response?.data?.date_wise_reports ||
+            []
+          : response?.data?.data?.date_wise_reports ||
+            response?.data?.date_wise_reports ||
+            [];
       setRawDateWiseReports(Array.isArray(list) ? list : []);
     } catch (error) {
       console.error("getAdmissionsDetailsReportsCounts error:", error);
@@ -997,12 +1343,15 @@ export default function AdmissionDetailsReport({
   const handleRefresh = () => {
     setIsRefreshing(true);
     const defaultDates = getCurrentandPreviousweekDate();
+    setDateType("date");
+    setSelectedMonths(getLast3Months());
     setSelectedDates(defaultDates);
     const roleConfig = getRoleBasedRegionConfig();
     setSelectedRegionId(roleConfig.regionId);
     setSelectedBranchId(null);
     setSelectedModeOfTraining(null);
     setSearchQuery("");
+    setDailyPagination((prev) => ({ ...prev, page: 1 }));
     prevSelectedUserIdRef.current = "[]";
     selectedUserIdRef.current = [];
     setSelectedUserId([]);
@@ -1014,6 +1363,7 @@ export default function AdmissionDetailsReport({
     }
     fetchUsersDropdown(roleConfig.regionId, null);
     fetchDetailsData({
+      dateType: "date",
       startDate: defaultDates[0],
       endDate: defaultDates[1],
       modeOfTraining: null,
@@ -1021,6 +1371,33 @@ export default function AdmissionDetailsReport({
       branchId: null,
       user_ids: [],
     });
+  };
+
+  const handleDateTypeChange = (nextType) => {
+    if (nextType === dateType) return;
+    matrixTooltipRef.current?.hide();
+    setDateType(nextType);
+    setDailyPagination((prev) => ({ ...prev, page: 1 }));
+
+    if (nextType === "month") {
+      const defaultMonths = getLast3Months();
+      const customDates = customizeStartDateAndEndDate(defaultMonths);
+      setSelectedMonths(defaultMonths);
+      setSelectedDates(customDates);
+      fetchDetailsData({
+        dateType: "month",
+        startDate: customDates[0],
+        endDate: customDates[1],
+      });
+    } else {
+      const defaultDates = getCurrentandPreviousweekDate();
+      setSelectedDates(defaultDates);
+      fetchDetailsData({
+        dateType: "date",
+        startDate: defaultDates[0],
+        endDate: defaultDates[1],
+      });
+    }
   };
 
   const handleSelectUser = (e) => {
@@ -1083,12 +1460,12 @@ export default function AdmissionDetailsReport({
     const hasBranchFilter = Boolean(selectedBranchId);
 
     (rawDateWiseReports || []).forEach((day, dayIdx) => {
-      const dateStr = day?.date || `Day-${dayIdx + 1}`;
-      const mDate = moment(dateStr, "YYYY-MM-DD", true);
-      const displayDate = mDate.isValid()
-        ? mDate.format("DD MMM YYYY")
-        : dateStr;
-      const weekday = mDate.isValid() ? mDate.format("ddd") : "";
+      const periodMeta = getReportPeriodMeta(day, dayIdx);
+      const periodKey = periodMeta.key;
+      const dateStr = periodMeta.sortKey;
+      const displayDate = periodMeta.displayDate;
+      const shortDate = periodMeta.shortDate;
+      const weekday = periodMeta.weekday;
 
       const rawRegions = Array.isArray(day?.region_branches_usersCounts)
         ? day.region_branches_usersCounts
@@ -1155,18 +1532,20 @@ export default function AdmissionDetailsReport({
 
             usersMap[uId].admissions += uCount;
 
-            if (!usersMap[uId].dailyMap[dateStr]) {
-              usersMap[uId].dailyMap[dateStr] = {
+            if (!usersMap[uId].dailyMap[periodKey]) {
+              usersMap[uId].dailyMap[periodKey] = {
+                key: `${uId}-${periodKey}`,
                 date: dateStr,
                 displayDate,
+                shortDate,
                 weekday,
                 admissions: 0,
               };
             }
-            usersMap[uId].dailyMap[dateStr].admissions += uCount;
+            usersMap[uId].dailyMap[periodKey].admissions += uCount;
 
             dayUsersList.push({
-              id: `${dateStr}-${uId}`,
+              id: `${periodKey}-${uId}`,
               view_user_id: u.view_user_id || uId,
               user_name: u.user_name || "Unknown User",
               branch_name: bName,
@@ -1198,25 +1577,27 @@ export default function AdmissionDetailsReport({
 
           branchesMap[bKey].admissions += brCount;
 
-          if (!branchesMap[bKey].dailyMap[dateStr]) {
-            branchesMap[bKey].dailyMap[dateStr] = {
+          if (!branchesMap[bKey].dailyMap[periodKey]) {
+            branchesMap[bKey].dailyMap[periodKey] = {
+              key: `${bKey}-${periodKey}`,
               date: dateStr,
               displayDate,
+              shortDate,
               weekday,
               admissions: 0,
               topUsers: [],
             };
           }
-          branchesMap[bKey].dailyMap[dateStr].admissions += brCount;
+          branchesMap[bKey].dailyMap[periodKey].admissions += brCount;
 
           filteredUsersForBranchDay.forEach((fu) => {
             const existingDayUser = branchesMap[bKey].dailyMap[
-              dateStr
+              periodKey
             ].topUsers.find((tu) => tu.id === fu.id);
             if (existingDayUser) {
               existingDayUser.count += fu.count;
             } else if (fu.count > 0) {
-              branchesMap[bKey].dailyMap[dateStr].topUsers.push({ ...fu });
+              branchesMap[bKey].dailyMap[periodKey].topUsers.push({ ...fu });
             }
 
             if (!branchesMap[bKey].usersMap[fu.id]) {
@@ -1230,7 +1611,7 @@ export default function AdmissionDetailsReport({
             branchesMap[bKey].usersMap[fu.id].admissions += fu.count;
           });
 
-          branchesMap[bKey].dailyMap[dateStr].topUsers.sort(
+          branchesMap[bKey].dailyMap[periodKey].topUsers.sort(
             (a, b) => b.count - a.count,
           );
 
@@ -1283,17 +1664,41 @@ export default function AdmissionDetailsReport({
 
       const daySources = {};
       SOURCE_FIELDS.forEach((sf) => {
-        const val = Math.round(Number(day?.sources?.[sf.key] || 0));
+        const val = toSafeCount(day?.sources?.[sf.key]);
         daySources[sf.key] = val;
         grandSources[sf.key] += val;
       });
+      if (day?.sources && typeof day.sources === "object") {
+        Object.keys(day.sources).forEach((k) => {
+          if (daySources[k] === undefined) {
+            const extraVal = toSafeCount(day.sources[k]);
+            daySources[k] = extraVal;
+            grandSources[k] = (grandSources[k] || 0) + extraVal;
+          }
+        });
+      }
 
       const daySubSources = {};
       SUB_SOURCE_FIELDS.forEach((ssf) => {
-        const val = Math.round(getSubSourceVal(day?.sub_sources, ssf));
+        const val = getSubSourceVal(day?.sub_sources, ssf);
         daySubSources[ssf.key] = val;
         grandSubSources[ssf.key] += val;
       });
+      if (day?.sub_sources && typeof day.sub_sources === "object") {
+        const knownSubKeys = new Set(SUB_SOURCE_FIELDS.map((s) => s.key));
+        const usedAltKeys = new Set(
+          SUB_SOURCE_FIELDS.filter(
+            (s) => s.altKey && day.sub_sources[s.key] === undefined,
+          ).map((s) => s.altKey),
+        );
+        Object.keys(day.sub_sources).forEach((k) => {
+          if (!knownSubKeys.has(k) && !usedAltKeys.has(k)) {
+            const extraVal = toSafeCount(day.sub_sources[k]);
+            daySubSources[k] = extraVal;
+            grandSubSources[k] = (grandSubSources[k] || 0) + extraVal;
+          }
+        });
+      }
 
       grandAdmissions += dayAdmissions;
       grandOnlineMode += dayOnline;
@@ -1307,9 +1712,10 @@ export default function AdmissionDetailsReport({
       dayUsersList.sort((a, b) => b.admissions - a.admissions);
 
       dailySummary.push({
-        key: dateStr,
+        key: periodKey,
         date: dateStr,
         displayDate,
+        shortDate,
         weekday,
         admissions: dayAdmissions,
         online_mode: dayOnline,
@@ -1328,7 +1734,7 @@ export default function AdmissionDetailsReport({
       .map((b) => ({
         ...b,
         dailyHistory: Object.values(b.dailyMap).sort((a, b2) =>
-          (a.date || "").localeCompare(b2.date || ""),
+          String(a.date || "").localeCompare(String(b2.date || "")),
         ),
         usersList: Object.values(b.usersMap).sort(
           (a, b2) => b2.admissions - a.admissions,
@@ -1340,7 +1746,7 @@ export default function AdmissionDetailsReport({
       .map((u) => ({
         ...u,
         dailyHistory: Object.values(u.dailyMap).sort((a, b) =>
-          a.date.localeCompare(b.date),
+          String(a.date || "").localeCompare(String(b.date || "")),
         ),
       }))
       .sort((a, b) => b.admissions - a.admissions);
@@ -1369,10 +1775,109 @@ export default function AdmissionDetailsReport({
         ? ((grandAdmissions / grandAllLeads) * 100).toFixed(1)
         : "0.0";
 
+    const knownSourceKeys = new Set(SOURCE_FIELDS.map((s) => s.key));
+    const extraSources = Object.keys(grandSources)
+      .filter((k) => !knownSourceKeys.has(k))
+      .map((k) => ({
+        key: k,
+        label: formatFallbackSourceLabel(k),
+        color: "#6366f1",
+      }));
+    const rawLeadSources = [...SOURCE_FIELDS, ...extraSources].map((cfg) => {
+      const dailyMap = {};
+      dailySummary.forEach((d) => {
+        dailyMap[d.key] = toSafeCount(d[cfg.key]);
+      });
+      return {
+        key: cfg.key,
+        name: cfg.label,
+        color: cfg.color || "#4f46e5",
+        count: toSafeCount(grandSources[cfg.key]),
+        dailyMap,
+      };
+    });
+    const totalLeadSourcesCount = rawLeadSources.reduce(
+      (sum, s) => sum + s.count,
+      0,
+    );
+    const leadSources = rawLeadSources
+      .map((item) => ({
+        ...item,
+        share:
+          totalLeadSourcesCount > 0
+            ? Number(((item.count / totalLeadSourcesCount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+    const activeLeadSourcesCount = leadSources.filter(
+      (s) => s.count > 0,
+    ).length;
+
+    const knownSubSourceKeys = new Set(SUB_SOURCE_FIELDS.map((s) => s.key));
+    const extraSubSources = Object.keys(grandSubSources)
+      .filter((k) => !knownSubSourceKeys.has(k))
+      .map((k) => ({
+        key: k,
+        label: formatFallbackSourceLabel(k),
+        parent: "Other",
+      }));
+    const rawLeadSubSources = [...SUB_SOURCE_FIELDS, ...extraSubSources].map(
+      (cfg) => {
+        const dailyMap = {};
+        dailySummary.forEach((d) => {
+          dailyMap[d.key] = toSafeCount(d.sub_sources?.[cfg.key]);
+        });
+        return {
+          key: cfg.key,
+          name: cfg.label,
+          parent: cfg.parent || "General",
+          count: toSafeCount(grandSubSources[cfg.key]),
+          dailyMap,
+        };
+      },
+    );
+    const totalLeadSubSourcesCount = rawLeadSubSources.reduce(
+      (sum, b) => sum + b.count,
+      0,
+    );
+    const leadSubSources = rawLeadSubSources
+      .map((item) => ({
+        ...item,
+        share:
+          totalLeadSubSourcesCount > 0
+            ? Number(((item.count / totalLeadSubSourcesCount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+    const activeLeadSubSourcesCount = leadSubSources.filter(
+      (s) => s.count > 0,
+    ).length;
+
+    const buildPeriodTotalsMap = (items) => {
+      const map = {};
+      dailySummary.forEach((d) => {
+        map[d.key] = items.reduce(
+          (sum, item) => sum + (item.dailyMap?.[d.key] || 0),
+          0,
+        );
+      });
+      return map;
+    };
+    const leadSourcePeriodTotals = buildPeriodTotalsMap(leadSources);
+    const leadSubSourcePeriodTotals = buildPeriodTotalsMap(leadSubSources);
+
     return {
       dailySummary,
       allBranches,
       allUsers,
+      leadSources,
+      totalLeadSourcesCount,
+      activeLeadSourcesCount,
+      leadSubSources,
+      totalLeadSubSourcesCount,
+      activeLeadSubSourcesCount,
+      leadSourcePeriodTotals,
+      leadSubSourcePeriodTotals,
       totals: {
         daysCount,
         total_admissions: grandAdmissions,
@@ -1454,18 +1959,16 @@ export default function AdmissionDetailsReport({
     return out;
   }, [filteredDaily]);
 
-  // Matrix Dates (oldest -> newest)
+  // Matrix Dates / Months (oldest -> newest)
   const matrixDates = useMemo(() => {
-    return (parsedData.dailySummary || []).map((d) => {
-      const m = moment(d.date, "YYYY-MM-DD", true);
-      return {
-        key: d.date,
-        displayDate: d.displayDate,
-        weekday: d.weekday,
-        shortDate: m.isValid() ? m.format("DD MMM") : d.displayDate,
-        shortDay: m.isValid() ? m.format("ddd") : d.weekday.slice(0, 3),
-      };
-    });
+    return (parsedData.dailySummary || []).map((d) => ({
+      key: d.key || d.date,
+      date: d.date,
+      displayDate: d.displayDate,
+      weekday: d.weekday,
+      shortDate: d.shortDate || d.displayDate,
+      shortDay: d.weekday ? d.weekday.slice(0, 3) : "",
+    }));
   }, [parsedData.dailySummary]);
 
   const branchMatrixTotals = useMemo(() => {
@@ -1504,26 +2007,28 @@ export default function AdmissionDetailsReport({
   const dailyColumns = useMemo(
     () => [
       {
-        title: "Date",
+        title: isMonthWise ? "Month" : "Date",
         dataIndex: "displayDate",
         key: "displayDate",
         fixed: "left",
-        width: 150,
+        width: isMonthWise ? 215 : 150,
         render: (text, r) => (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontWeight: 600, color: "#0f172a" }}>{text}</span>
-            <span
-              style={{
-                fontSize: "10.5px",
-                fontWeight: 600,
-                color: "#64748b",
-                background: "#f1f5f9",
-                padding: "1px 6px",
-                borderRadius: 4,
-              }}
-            >
-              {r.weekday}
-            </span>
+            {r.weekday && (
+              <span
+                style={{
+                  fontSize: "10.5px",
+                  fontWeight: 600,
+                  color: "#64748b",
+                  background: "#f1f5f9",
+                  padding: "1px 6px",
+                  borderRadius: 4,
+                }}
+              >
+                {r.weekday}
+              </span>
+            )}
           </div>
         ),
       },
@@ -1613,7 +2118,7 @@ export default function AdmissionDetailsReport({
         ),
       })),
     ],
-    [],
+    [isMonthWise],
   );
 
   const branchSummaryColumns = useMemo(
@@ -2124,7 +2629,12 @@ export default function AdmissionDetailsReport({
           Metric: "Conversion Rate %",
           Value: `${parsedData.totals.conversion_rate}%`,
         },
-        { Metric: "Daily Avg Admissions", Value: parsedData.totals.daily_avg },
+        {
+          Metric: isMonthWise
+            ? "Monthly Avg Admissions"
+            : "Daily Avg Admissions",
+          Value: parsedData.totals.daily_avg,
+        },
         ...SOURCE_FIELDS.map((sf) => ({
           Metric: `Source - ${sf.label}`,
           Value: parsedData.totals.sources[sf.key] || 0,
@@ -2142,8 +2652,9 @@ export default function AdmissionDetailsReport({
 
       const dailyRows = parsedData.dailySummary.map((d) => {
         const row = {
-          Date: d.displayDate,
-          Day: d.weekday,
+          ...(isMonthWise
+            ? { Month: d.displayDate, Cycle: d.weekday }
+            : { Date: d.displayDate, Day: d.weekday }),
           Admissions: d.admissions,
           Classroom: d.classroom_mode,
           Online: d.online_mode,
@@ -2161,7 +2672,7 @@ export default function AdmissionDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(dailyRows),
-        "Date-Wise Ledger",
+        isMonthWise ? "Month-Wise Ledger" : "Date-Wise Ledger",
       );
 
       const branchSummaryRows = parsedData.allBranches.map((b) => ({
@@ -2191,7 +2702,7 @@ export default function AdmissionDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(branchMatrixRows),
-        "Branch Date-Wise",
+        isMonthWise ? "Branch Month-Wise" : "Branch Date-Wise",
       );
 
       const userSummaryRows = parsedData.allUsers.map((u) => ({
@@ -2227,7 +2738,62 @@ export default function AdmissionDetailsReport({
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(userMatrixRows),
-        "User Date-Wise",
+        isMonthWise ? "User Month-Wise" : "User Date-Wise",
+      );
+
+      const leadSourceSheetRows = (parsedData.leadSources || []).map(
+        (s, idx) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            "Lead Source": s.name,
+            "Share (%)": `${s.share}%`,
+            Total: s.count,
+          };
+          (parsedData.dailySummary || []).forEach((d) => {
+            const strictDate = moment(d.date, "YYYY-MM-DD", true);
+            const colLabel =
+              d.excelCol ||
+              (strictDate.isValid()
+                ? strictDate.format("DD-MMM-YY")
+                : d.displayDate);
+            rowObj[colLabel] = s.dailyMap?.[d.key] || 0;
+          });
+          return rowObj;
+        },
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(leadSourceSheetRows),
+        isMonthWise ? "Lead Sources Month-Wise" : "Lead Sources Date-Wise",
+      );
+
+      const leadSubSourceSheetRows = (parsedData.leadSubSources || []).map(
+        (sub, idx) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            "Sub-Source": sub.name,
+            Channel: sub.parent,
+            "Share (%)": `${sub.share}%`,
+            Total: sub.count,
+          };
+          (parsedData.dailySummary || []).forEach((d) => {
+            const strictDate = moment(d.date, "YYYY-MM-DD", true);
+            const colLabel =
+              d.excelCol ||
+              (strictDate.isValid()
+                ? strictDate.format("DD-MMM-YY")
+                : d.displayDate);
+            rowObj[colLabel] = sub.dailyMap?.[d.key] || 0;
+          });
+          return rowObj;
+        },
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(leadSubSourceSheetRows),
+        isMonthWise
+          ? "Lead Sub-Sources Month-Wise"
+          : "Lead Sub-Sources Date-Wise",
       );
 
       const sFile = selectedDates?.[0]
@@ -2238,7 +2804,7 @@ export default function AdmissionDetailsReport({
         : "End";
       XLSX.writeFile(
         wb,
-        `Admissions Detailed Report ${sFile} to ${eFile}.xlsx`,
+        `Admissions ${isMonthWise ? "Month-Wise " : ""}Detailed Report ${sFile} to ${eFile}.xlsx`,
       );
       CommonMessage("success", "Excel report downloaded!");
     } catch (err) {
@@ -2252,56 +2818,16 @@ export default function AdmissionDetailsReport({
       CommonMessage("warning", "Please wait for data to finish loading");
       return;
     }
+    const toastKey = "admissions-pdf-export";
     try {
       setIsExporting(true);
-      CommonMessage("info", "Generating Admissions Detailed PDF...");
-      await new Promise((r) => setTimeout(r, 120));
-      if (document.fonts) await document.fonts.ready;
-
-      const rootEl = pdfTemplateRef.current;
-      if (!rootEl) return;
-      const pages = rootEl.querySelectorAll(".accounts_pdf_page");
-      if (!pages.length) return;
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "pt",
-        format: "a4",
-        compress: true,
+      message.loading({
+        content: "Preparing Admissions Detailed PDF...",
+        key: toastKey,
+        duration: 0,
       });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = pdf.internal.pageSize.getHeight();
-
-      for (let i = 0; i < pages.length; i++) {
-        const pageEl = pages[i];
-        const canvas = await html2canvas(pageEl, {
-          scale: 1.5,
-          useCORS: false,
-          logging: false,
-          backgroundColor: "#ffffff",
-          windowWidth: 840,
-          removeContainer: true,
-          ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            if (el.classList.contains("accounts_pdf_page") && el !== pageEl) {
-              return true;
-            }
-            if (el.classList.contains("accounts_details_ledger_card")) {
-              return true;
-            }
-            if (
-              el.classList.contains("ant-layout-sider") ||
-              el.classList.contains("ant-layout-header")
-            ) {
-              return true;
-            }
-            return false;
-          },
-        });
-        const imgData = canvas.toDataURL("image/jpeg", 0.85);
-        if (i > 0) pdf.addPage("a4", "portrait");
-        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
-      }
+      await new Promise((r) => setTimeout(r, 80));
+      if (document.fonts) await document.fonts.ready;
 
       const sStr = selectedDates?.[0]
         ? moment(selectedDates[0]).format("DD-MMM-YYYY")
@@ -2309,9 +2835,24 @@ export default function AdmissionDetailsReport({
       const eStr = selectedDates?.[1]
         ? moment(selectedDates[1]).format("DD-MMM-YYYY")
         : "End";
-      pdf.save(`Admissions Detailed Report ${sStr} to ${eStr}.pdf`);
+
+      await exportReportPagesToPdf({
+        rootEl: pdfTemplateRef.current,
+        filename: `Admissions Detailed Report ${sStr} to ${eStr}.pdf`,
+        onProgress: (curr, total) => {
+          if (curr === 1 || curr === total || curr % 5 === 0) {
+            message.loading({
+              content: `Preparing Admissions Detailed PDF (${curr}/${total})...`,
+              key: toastKey,
+              duration: 0,
+            });
+          }
+        },
+      });
+      message.destroy(toastKey);
       CommonMessage("success", "PDF downloaded successfully!");
     } catch (err) {
+      message.destroy(toastKey);
       console.error("PDF export error:", err);
       CommonMessage("error", "Failed to generate PDF");
     } finally {
@@ -2348,7 +2889,7 @@ export default function AdmissionDetailsReport({
           <div className="presales_export_text_box">
             <span className="presales_export_title">Download as Excel</span>
             <span className="presales_export_desc">
-              Date-wise, Branch & User sheets
+              {isMonthWise ? "Month-wise" : "Date-wise"}, Branch & User sheets
             </span>
           </div>
         </div>
@@ -2384,7 +2925,8 @@ export default function AdmissionDetailsReport({
             color: "#1e293b",
           }}
         >
-          Regional & Branch Activity — {record.displayDate} ({record.weekday})
+          Regional & Branch Activity — {record.displayDate}
+          {record.weekday ? ` (${record.weekday})` : ""}
         </div>
 
         <div
@@ -2536,8 +3078,8 @@ export default function AdmissionDetailsReport({
           <div>
             <h1 className="presales_header_title">Admissions Report</h1>
             <p className="presales_header_subtitle">
-              Date-wise enrollment ledger, branch breakdown, and user
-              performance analytics
+              {isMonthWise ? "Month-wise" : "Date-wise"} enrollment ledger,
+              branch breakdown, and user performance analytics
             </p>
           </div>
         </div>
@@ -2585,33 +3127,63 @@ export default function AdmissionDetailsReport({
         </div>
       </div>
 
-      {/* 2. Top-Level Tabs: Summary | Detailed */}
-      <div className="accounts_main_tabs_bar">
-        <button
-          type="button"
-          className="accounts_main_tab_btn"
-          onClick={() =>
-            onSwitchTab &&
-            onSwitchTab("summary", {
-              selectedDates,
-              selectedModeOfTraining,
-              selectedRegionId,
-              selectedBranchId,
-              selectedUserId: selectedUserIdRef.current || selectedUserId,
-            })
-          }
-        >
-          <FiBarChart2 size={15} />
-          <span>Summary</span>
-        </button>
-        <button
-          type="button"
-          className="accounts_main_tab_btn active"
-          onClick={() => onSwitchTab && onSwitchTab("detailed")}
-        >
-          <FiFileText size={15} />
-          <span>Detailed</span>
-        </button>
+      {/* 2. Top-Level Tabs: Summary | Detailed + Date Type Filter */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
+        <div className="accounts_main_tabs_bar" style={{ margin: 0 }}>
+          <button
+            type="button"
+            className="accounts_main_tab_btn"
+            onClick={() =>
+              onSwitchTab &&
+              onSwitchTab("summary", {
+                selectedDates,
+                selectedModeOfTraining,
+                selectedRegionId,
+                selectedBranchId,
+                selectedUserId: selectedUserIdRef.current || selectedUserId,
+              })
+            }
+          >
+            <FiBarChart2 size={15} />
+            <span>Summary</span>
+          </button>
+          <button
+            type="button"
+            className="accounts_main_tab_btn active"
+            onClick={() => onSwitchTab && onSwitchTab("detailed")}
+          >
+            <FiFileText size={15} />
+            <span>Detailed</span>
+          </button>
+        </div>
+
+        <div className="postsales_datetype_box" style={{ width: "auto" }}>
+          <div className="postsales_datetype_toggle">
+            <button
+              type="button"
+              className={`postsales_toggle_btn ${dateType === "date" ? "active" : ""}`}
+              onClick={() => handleDateTypeChange("date")}
+            >
+              Date-Wise
+            </button>
+            <button
+              type="button"
+              className={`postsales_toggle_btn ${dateType === "month" ? "active" : ""}`}
+              onClick={() => handleDateTypeChange("month")}
+            >
+              Month-Wise
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* 3. Filters Row */}
@@ -2619,18 +3191,52 @@ export default function AdmissionDetailsReport({
         <Col xs={24} sm={24} md={24} lg={22}>
           <Row gutter={12} align="middle" wrap={false}>
             <Col flex="1.5 1 0%">
-              <CommonMuiCustomDatePicker
-                label="Filter by Joining Date"
-                width="100%"
-                value={selectedDates}
-                onDateChange={(dates) => {
-                  setSelectedDates(dates);
-                  fetchDetailsData({
-                    startDate: dates?.[0],
-                    endDate: dates?.[1],
-                  });
-                }}
-              />
+              {isMonthWise ? (
+                <CommonDoubleMonthPicker
+                  label="Select Months"
+                  value={selectedMonths}
+                  onChange={(dates) => {
+                    if (dates && dates.length === 2 && dates[0] && dates[1]) {
+                      setSelectedMonths([
+                        dates[0].format("YYYY-MM"),
+                        dates[1].format("YYYY-MM"),
+                      ]);
+                      const customizeDate = customizeStartDateAndEndDate(dates);
+                      setSelectedDates(customizeDate);
+                      fetchDetailsData({
+                        dateType: "month",
+                        startDate: customizeDate[0],
+                        endDate: customizeDate[1],
+                      });
+                    } else {
+                      const fallbackMonths = getLast3Months();
+                      const customizeDate =
+                        customizeStartDateAndEndDate(fallbackMonths);
+                      setSelectedMonths(fallbackMonths);
+                      setSelectedDates(customizeDate);
+                      fetchDetailsData({
+                        dateType: "month",
+                        startDate: customizeDate[0],
+                        endDate: customizeDate[1],
+                      });
+                    }
+                  }}
+                />
+              ) : (
+                <CommonMuiCustomDatePicker
+                  label="Filter by Joining Date"
+                  width="100%"
+                  value={selectedDates}
+                  onDateChange={(dates) => {
+                    setSelectedDates(dates);
+                    fetchDetailsData({
+                      dateType: "date",
+                      startDate: dates?.[0],
+                      endDate: dates?.[1],
+                    });
+                  }}
+                />
+              )}
             </Col>
 
             <Col flex={downlineUsers.length < 2 ? "1.1 1 0%" : "1 1 0%"}>
@@ -2742,7 +3348,7 @@ export default function AdmissionDetailsReport({
       ) : (
         <>
           {/* 4 KPI Cards */}
-          <Row gutter={[16, 16]}>
+          <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
             <Col xs={24} sm={12} md={12} lg={6}>
               <div className="presales_stat_card">
                 <div className="presales_card_top" style={{ marginBottom: 8 }}>
@@ -2771,8 +3377,9 @@ export default function AdmissionDetailsReport({
                       border: "1px solid #a7f3d0",
                     }}
                   >
-                    Daily Avg: {parsedData.totals.daily_avg} (
-                    {parsedData.totals.daysCount} days)
+                    {isMonthWise ? "Monthly Avg" : "Daily Avg"}:{" "}
+                    {parsedData.totals.daily_avg} ({parsedData.totals.daysCount}{" "}
+                    {isMonthWise ? "months" : "days"})
                   </span>
                 </div>
               </div>
@@ -2807,7 +3414,8 @@ export default function AdmissionDetailsReport({
                     }}
                   >
                     {parsedData.totals.classroom_share}% Share • Avg{" "}
-                    {parsedData.totals.classroom_avg}/day
+                    {parsedData.totals.classroom_avg}/
+                    {isMonthWise ? "month" : "day"}
                   </span>
                 </div>
               </div>
@@ -2842,7 +3450,8 @@ export default function AdmissionDetailsReport({
                     }}
                   >
                     {parsedData.totals.online_share}% Share • Avg{" "}
-                    {parsedData.totals.online_avg}/day
+                    {parsedData.totals.online_avg}/
+                    {isMonthWise ? "month" : "day"}
                   </span>
                 </div>
               </div>
@@ -2883,30 +3492,6 @@ export default function AdmissionDetailsReport({
             </Col>
           </Row>
 
-          {/* Secondary Audit Strip: Admission Sources */}
-          <div className="accounts_details_audit_strip">
-            {SOURCE_FIELDS.map((sf, idx) => (
-              <React.Fragment key={sf.key}>
-                {idx > 0 && <div className="accounts_audit_divider" />}
-                <div className="accounts_audit_item">
-                  <span
-                    className="accounts_audit_dot"
-                    style={{ background: sf.color }}
-                  />
-                  <div>
-                    <div className="accounts_audit_label">{sf.label}</div>
-                    <div
-                      className="accounts_audit_val"
-                      style={{ color: sf.color }}
-                    >
-                      {formatCount(parsedData.totals.sources[sf.key] || 0)}
-                    </div>
-                  </div>
-                </div>
-              </React.Fragment>
-            ))}
-          </div>
-
           {/* Interactive Ledger Card */}
           <div className="accounts_details_ledger_card">
             <div
@@ -2920,7 +3505,9 @@ export default function AdmissionDetailsReport({
                   onClick={() => handleSubTabChange("daily")}
                 >
                   <FiCalendar size={14} />
-                  <span>Date-Wise Ledger</span>
+                  <span>
+                    {isMonthWise ? "Month-Wise Ledger" : "Date-Wise Ledger"}
+                  </span>
                   <span className="accounts_details_count_pill">
                     {filteredDaily.length}
                   </span>
@@ -2983,7 +3570,7 @@ export default function AdmissionDetailsReport({
                       style={{ padding: "4px 12px", fontSize: "12px" }}
                       onClick={() => handleViewModeChange(uiSubTab, "datewise")}
                     >
-                      Date-Wise
+                      {isMonthWise ? "Month-Wise" : "Date-Wise"}
                     </button>
                   </div>
                 )}
@@ -2992,7 +3579,9 @@ export default function AdmissionDetailsReport({
                   prefix={<FiSearch style={{ color: "#94a3b8" }} />}
                   placeholder={
                     uiSubTab === "daily"
-                      ? "Search date or day..."
+                      ? isMonthWise
+                        ? "Search month or cycle..."
+                        : "Search date or day..."
                       : uiSubTab === "branches"
                         ? "Search branch or region..."
                         : "Search user, ID or branch..."
@@ -3063,8 +3652,9 @@ export default function AdmissionDetailsReport({
                     fontWeight: 500,
                   }}
                 >
-                  {matrixDates.length} horizontal date columns (hover any count
-                  for full breakdown)
+                  {matrixDates.length} horizontal{" "}
+                  {isMonthWise ? "month" : "date"} columns (hover any count for
+                  full breakdown)
                 </span>
               </div>
             )}
@@ -3092,7 +3682,9 @@ export default function AdmissionDetailsReport({
                     page_number={dailyPagination.page}
                     totalPageNumber={filteredDaily.length}
                     pageSizeOptions={["10", "15", "30", "50"]}
-                    showTotal={(total) => `Showing ${total} Days`}
+                    showTotal={(total) =>
+                      `Showing ${total} ${isMonthWise ? "Months" : "Days"}`
+                    }
                     onPaginationChange={({ page, limit }) =>
                       setDailyPagination({ page, limit })
                     }
@@ -3183,7 +3775,10 @@ export default function AdmissionDetailsReport({
                       }
                       expandable={{
                         expandedRowRender: (record) => (
-                          <BranchExpandedPanel branch={record} />
+                          <BranchExpandedPanel
+                            branch={record}
+                            isMonthWise={isMonthWise}
+                          />
                         ),
                         expandIcon: ({ expanded, onExpand, record }) =>
                           renderExpandIcon({
@@ -3249,7 +3844,7 @@ export default function AdmissionDetailsReport({
                       totalPageNumber={filteredBranches.length}
                       pageSizeOptions={["10", "15", "30", "50"]}
                       showTotal={(total) =>
-                        `Showing ${total} Branches × ${matrixDates.length} Dates`
+                        `Showing ${total} Branches × ${matrixDates.length} ${isMonthWise ? "Months" : "Dates"}`
                       }
                       onPaginationChange={({ page, limit }) =>
                         setBranchPagination({ page, limit })
@@ -3323,7 +3918,10 @@ export default function AdmissionDetailsReport({
                       }
                       expandable={{
                         expandedRowRender: (record) => (
-                          <UserExpandedPanel user={record} />
+                          <UserExpandedPanel
+                            user={record}
+                            isMonthWise={isMonthWise}
+                          />
                         ),
                         expandIcon: ({ expanded, onExpand, record }) =>
                           renderExpandIcon({
@@ -3384,7 +3982,7 @@ export default function AdmissionDetailsReport({
                       totalPageNumber={filteredUsers.length}
                       pageSizeOptions={["10", "20", "50", "100"]}
                       showTotal={(total) =>
-                        `Showing ${total} Users × ${matrixDates.length} Dates`
+                        `Showing ${total} Users × ${matrixDates.length} ${isMonthWise ? "Months" : "Dates"}`
                       }
                       onPaginationChange={({ page, limit }) =>
                         setUserPagination({ page, limit })
@@ -3433,6 +4031,716 @@ export default function AdmissionDetailsReport({
                 ))}
             </div>
           </div>
+
+          {/* 4.2 Lead Source & Sub-Source Attribution Breakdown */}
+          <div className="presales_section_header" style={{ marginTop: 22 }}>
+            <h2 className="presales_section_title">
+              <FiLayers style={{ color: "#6366f1" }} size={17} /> Lead Source &
+              Sub-Source Breakdown —{" "}
+              {sourceViewMode === "grouped"
+                ? "Summary"
+                : isMonthWise
+                  ? "Month-Wise"
+                  : "Date-Wise"}
+            </h2>
+            <span className="presales_section_title_badge">
+              Source & Sub-Source Attribution Analytics
+            </span>
+          </div>
+
+          {(() => {
+            const buildSourceHorizontalColumns = (isSubView) => {
+              const datesList = parsedData.dailySummary || [];
+              const fixedLeft = [
+                {
+                  title: "#",
+                  key: "idx",
+                  width: 48,
+                  align: "center",
+                  fixed: "left",
+                  render: (_, __, idx) => (
+                    <span style={{ fontWeight: 600, color: "#64748b" }}>
+                      {idx + 1}
+                    </span>
+                  ),
+                },
+                {
+                  title: isSubView ? "Sub-Source" : "Lead Source",
+                  dataIndex: "name",
+                  key: "name",
+                  width: 170,
+                  fixed: "left",
+                  render: (text, record) => (
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
+                      {!isSubView && (
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            backgroundColor: record.color || "#4f46e5",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                        {text}
+                      </span>
+                    </div>
+                  ),
+                },
+              ];
+
+              if (isSubView) {
+                fixedLeft.push({
+                  title: "Channel",
+                  dataIndex: "parent",
+                  key: "parent",
+                  width: 96,
+                  fixed: "left",
+                  render: (val) => (
+                    <Tag
+                      style={{
+                        margin: 0,
+                        fontSize: "10.5px",
+                        fontWeight: 600,
+                        borderRadius: 6,
+                        color: "#475569",
+                        background: "#f8fafc",
+                        borderColor: "#e2e8f0",
+                      }}
+                    >
+                      {val}
+                    </Tag>
+                  ),
+                });
+              }
+
+              fixedLeft.push({
+                title: "Share",
+                dataIndex: "share",
+                key: "share",
+                width: 82,
+                align: "center",
+                fixed: "left",
+                render: (val, record) => (
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      color:
+                        record.count > 0
+                          ? isSubView
+                            ? "#059669"
+                            : record.color || "#4f46e5"
+                          : "#94a3b8",
+                      background:
+                        record.count > 0
+                          ? isSubView
+                            ? "#ecfdf5"
+                            : "#eef2ff"
+                          : "#f8fafc",
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                    }}
+                  >
+                    {val}%
+                  </span>
+                ),
+              });
+
+              const dateCols = datesList.map((d) => ({
+                title: (
+                  <div style={{ textAlign: "right", lineHeight: 1.2 }}>
+                    <div style={{ fontWeight: 700, fontSize: "11.5px" }}>
+                      {d.shortDate || d.displayDate}
+                    </div>
+                    {d.weekday && (
+                      <div
+                        style={{
+                          fontSize: "9.5px",
+                          fontWeight: 500,
+                          color: "#64748b",
+                        }}
+                      >
+                        {d.weekday}
+                      </div>
+                    )}
+                  </div>
+                ),
+                key: `src-dt-${d.key}`,
+                width: 112,
+                align: "right",
+                render: (_, record) => {
+                  const val = record.dailyMap?.[d.key] || 0;
+                  if (val === 0) return EMPTY_MATRIX_CELL;
+                  return (
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        color: isSubView
+                          ? "#059669"
+                          : record.color || "#4f46e5",
+                      }}
+                    >
+                      {formatCount(val)}
+                    </span>
+                  );
+                },
+              }));
+
+              return [
+                ...fixedLeft,
+                ...dateCols,
+                {
+                  title: "TOTAL",
+                  dataIndex: "count",
+                  key: "total",
+                  width: 120,
+                  align: "right",
+                  fixed: "right",
+                  sorter: (a, b) => (a.count || 0) - (b.count || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        color:
+                          val > 0
+                            ? isSubView
+                              ? "#059669"
+                              : record.color || "#4f46e5"
+                            : "#94a3b8",
+                      }}
+                    >
+                      {formatCount(val)}
+                    </span>
+                  ),
+                },
+              ];
+            };
+
+            const buildSourceSummaryRows = (records, dailySummary) => {
+              const datesList = dailySummary || [];
+              const totalPeriods = datesList.length;
+              return (records || []).map((rec) => {
+                let activePeriods = 0;
+                let peakCount = 0;
+                let peakLabel = "—";
+                datesList.forEach((d) => {
+                  const val = toSafeCount(rec.dailyMap?.[d.key]);
+                  if (val > 0) {
+                    activePeriods += 1;
+                    if (val > peakCount) {
+                      peakCount = val;
+                      peakLabel = d.shortDate || d.displayDate || "—";
+                    }
+                  }
+                });
+                const cnt = toSafeCount(rec.count);
+                return {
+                  ...rec,
+                  activePeriods,
+                  totalPeriods,
+                  avgCount: totalPeriods > 0 ? cnt / totalPeriods : 0,
+                  peakCount,
+                  peakLabel,
+                };
+              });
+            };
+
+            const buildSourceSummaryColumns = (isSubView) => {
+              const cols = [
+                {
+                  title: "#",
+                  key: "idx",
+                  width: 52,
+                  align: "center",
+                  fixed: "left",
+                  render: (_, __, idx) => (
+                    <span style={{ fontWeight: 600, color: "#64748b" }}>
+                      {idx + 1}
+                    </span>
+                  ),
+                },
+                {
+                  title: isSubView ? "Sub-Source" : "Lead Source",
+                  dataIndex: "name",
+                  key: "name",
+                  width: 210,
+                  fixed: "left",
+                  render: (text, record) => (
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
+                      {!isSubView && (
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            backgroundColor: record.color || "#4f46e5",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                        {text}
+                      </span>
+                    </div>
+                  ),
+                },
+              ];
+
+              if (isSubView) {
+                cols.push({
+                  title: "Channel",
+                  dataIndex: "parent",
+                  key: "parent",
+                  width: 120,
+                  render: (val) => (
+                    <Tag
+                      style={{
+                        margin: 0,
+                        fontSize: "10.5px",
+                        fontWeight: 600,
+                        borderRadius: 6,
+                        color: "#475569",
+                        background: "#f8fafc",
+                        borderColor: "#e2e8f0",
+                      }}
+                    >
+                      {val}
+                    </Tag>
+                  ),
+                });
+              }
+
+              cols.push(
+                {
+                  title: "Share",
+                  dataIndex: "share",
+                  key: "share",
+                  width: 110,
+                  align: "center",
+                  sorter: (a, b) => (a.count || 0) - (b.count || 0),
+                  render: (val, record) => {
+                    const accent = isSubView
+                      ? "#059669"
+                      : record.color || "#4f46e5";
+                    return (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          color: record.count > 0 ? accent : "#94a3b8",
+                          background:
+                            record.count > 0 ? `${accent}14` : "#f8fafc",
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                        }}
+                      >
+                        {val}%
+                      </span>
+                    );
+                  },
+                },
+                {
+                  title: isMonthWise ? "Active Months" : "Active Days",
+                  dataIndex: "activePeriods",
+                  key: "activePeriods",
+                  width: 130,
+                  align: "center",
+                  sorter: (a, b) =>
+                    (a.activePeriods || 0) - (b.activePeriods || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: val > 0 ? "#334155" : "#94a3b8",
+                      }}
+                    >
+                      {val} / {record.totalPeriods}
+                    </span>
+                  ),
+                },
+                {
+                  title: isMonthWise ? "Monthly Avg" : "Daily Avg",
+                  dataIndex: "avgCount",
+                  key: "avgCount",
+                  width: 140,
+                  align: "right",
+                  sorter: (a, b) => (a.avgCount || 0) - (b.avgCount || 0),
+                  render: (val) => (
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: val > 0 ? "#475569" : "#94a3b8",
+                      }}
+                    >
+                      {Number(val || 0).toFixed(1)}
+                    </span>
+                  ),
+                },
+                {
+                  title: isMonthWise ? "Peak Month" : "Peak Day",
+                  dataIndex: "peakCount",
+                  key: "peakCount",
+                  width: 165,
+                  align: "right",
+                  sorter: (a, b) => (a.peakCount || 0) - (b.peakCount || 0),
+                  render: (val, record) =>
+                    val > 0 ? (
+                      <div>
+                        <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                          {formatCount(val)}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "10.5px",
+                            color: "#64748b",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {record.peakLabel}
+                        </div>
+                      </div>
+                    ) : (
+                      <span style={{ color: "#94a3b8" }}>0</span>
+                    ),
+                },
+                {
+                  title: "TOTAL",
+                  dataIndex: "count",
+                  key: "total",
+                  width: 145,
+                  align: "right",
+                  fixed: "right",
+                  sorter: (a, b) => (a.count || 0) - (b.count || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        color:
+                          val > 0
+                            ? isSubView
+                              ? "#059669"
+                              : record.color || "#4f46e5"
+                            : "#94a3b8",
+                      }}
+                    >
+                      {formatCount(val)}
+                    </span>
+                  ),
+                },
+              );
+
+              return cols;
+            };
+
+            const isSubSourceActive = sourceBreakdownTab === "sub_sources";
+            const activeRecords = isSubSourceActive
+              ? parsedData.leadSubSources
+              : parsedData.leadSources;
+            const activeSummaryRows = buildSourceSummaryRows(
+              activeRecords,
+              parsedData.dailySummary,
+            );
+            const activeGrandTotal = isSubSourceActive
+              ? parsedData.totalLeadSubSourcesCount
+              : parsedData.totalLeadSourcesCount;
+            const activePeriodTotals = isSubSourceActive
+              ? parsedData.leadSubSourcePeriodTotals
+              : parsedData.leadSourcePeriodTotals;
+            const horizontalCols =
+              buildSourceHorizontalColumns(isSubSourceActive);
+            const summaryCols = buildSourceSummaryColumns(isSubSourceActive);
+            const leftFixedColSpan = isSubSourceActive ? 4 : 3;
+            const datesCount = (parsedData.dailySummary || []).length;
+            let overallPeakCnt = 0;
+            let overallPeakLabel = "—";
+            (parsedData.dailySummary || []).forEach((d) => {
+              const pVal = toSafeCount(activePeriodTotals?.[d.key]);
+              if (pVal > overallPeakCnt) {
+                overallPeakCnt = pVal;
+                overallPeakLabel = d.shortDate || d.displayDate || "—";
+              }
+            });
+
+            return (
+              <div className="accounts_details_ledger_card">
+                <div
+                  className="accounts_details_toolbar"
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <div className="accounts_details_subtabs">
+                    <button
+                      type="button"
+                      className={`accounts_details_subtab_btn ${sourceBreakdownTab === "sources" ? "active" : ""}`}
+                      onClick={() => setSourceBreakdownTab("sources")}
+                    >
+                      <FiCompass size={14} />
+                      <span>Lead Sources</span>
+                      <span className="accounts_details_count_pill">
+                        {parsedData.activeLeadSourcesCount} /{" "}
+                        {parsedData.leadSources.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`accounts_details_subtab_btn ${sourceBreakdownTab === "sub_sources" ? "active" : ""}`}
+                      onClick={() => setSourceBreakdownTab("sub_sources")}
+                    >
+                      <FiLayers size={14} />
+                      <span>Lead Sub-Sources</span>
+                      <span className="accounts_details_count_pill">
+                        {parsedData.activeLeadSubSourcesCount} /{" "}
+                        {parsedData.leadSubSources.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="accounts_details_toolbar_right">
+                    <div
+                      className="accounts_details_subtabs"
+                      style={{ padding: 3 }}
+                    >
+                      <button
+                        type="button"
+                        className={`accounts_details_subtab_btn ${sourceViewMode === "grouped" ? "active" : ""}`}
+                        style={{ padding: "4px 12px", fontSize: "12px" }}
+                        onClick={() => setSourceViewMode("grouped")}
+                      >
+                        Summary
+                      </button>
+                      <button
+                        type="button"
+                        className={`accounts_details_subtab_btn ${sourceViewMode === "datewise" ? "active" : ""}`}
+                        style={{ padding: "4px 12px", fontSize: "12px" }}
+                        onClick={() => setSourceViewMode("datewise")}
+                      >
+                        {isMonthWise ? "Month-Wise" : "Date-Wise"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {sourceViewMode === "datewise" ? (
+                  <CommonTable
+                    className="accounts_details_table"
+                    rowKey="key"
+                    checkBox="false"
+                    disableLocalPagination={true}
+                    floatingScrollOnPageScroll={true}
+                    columns={horizontalCols}
+                    dataSource={activeRecords}
+                    scroll={{
+                      x: horizontalCols.reduce(
+                        (total, col) => total + (col.width || 112),
+                        0,
+                      ),
+                    }}
+                    summary={() => (
+                      <Table.Summary>
+                        <Table.Summary.Row>
+                          <Table.Summary.Cell
+                            index={0}
+                            colSpan={leftFixedColSpan}
+                          >
+                            GRAND TOTAL ({activeRecords.length}{" "}
+                            {isSubSourceActive ? "Sub-Sources" : "Sources"})
+                          </Table.Summary.Cell>
+                          {(parsedData.dailySummary || []).map((d, dIdx) => {
+                            const colSum = activePeriodTotals?.[d.key] || 0;
+                            return (
+                              <Table.Summary.Cell
+                                key={`src-tot-${d.key}`}
+                                index={leftFixedColSpan + dIdx}
+                                align="right"
+                              >
+                                <span
+                                  style={{
+                                    color:
+                                      colSum > 0
+                                        ? isSubSourceActive
+                                          ? "#059669"
+                                          : "#4f46e5"
+                                        : "#94a3b8",
+                                  }}
+                                >
+                                  {colSum > 0 ? formatCount(colSum) : "–"}
+                                </span>
+                              </Table.Summary.Cell>
+                            );
+                          })}
+                          <Table.Summary.Cell
+                            index={
+                              leftFixedColSpan +
+                              (parsedData.dailySummary || []).length
+                            }
+                            align="right"
+                          >
+                            <span
+                              style={{
+                                fontWeight: 800,
+                                color: isSubSourceActive
+                                  ? "#059669"
+                                  : "#4f46e5",
+                              }}
+                            >
+                              {formatCount(activeGrandTotal)}
+                            </span>
+                          </Table.Summary.Cell>
+                        </Table.Summary.Row>
+                      </Table.Summary>
+                    )}
+                  />
+                ) : (
+                  <div
+                    key={`src-summary-${sourceBreakdownTab}`}
+                    className="accounts_table_fade_in"
+                  >
+                    <CommonTable
+                      className="accounts_details_table"
+                      rowKey="key"
+                      checkBox="false"
+                      disableLocalPagination={true}
+                      floatingScrollOnPageScroll={true}
+                      columns={summaryCols}
+                      dataSource={activeSummaryRows}
+                      scroll={{
+                        x: summaryCols.reduce(
+                          (total, col) => total + (col.width || 130),
+                          0,
+                        ),
+                      }}
+                      expandable={{
+                        columnWidth: 42,
+                        rowExpandable: () => datesCount > 0,
+                        expandIcon: ({ expanded, onExpand, record }) =>
+                          datesCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => onExpand(record, e)}
+                              aria-label={
+                                expanded ? "Collapse row" : "Expand row"
+                              }
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 6,
+                                border: "1px solid #cbd5e1",
+                                background: expanded ? "#eef2ff" : "#ffffff",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                color: expanded ? "#4f46e5" : "#475569",
+                                padding: 0,
+                              }}
+                            >
+                              {expanded ? (
+                                <FiChevronDown size={13} />
+                              ) : (
+                                <FiChevronRight size={13} />
+                              )}
+                            </button>
+                          ) : null,
+                        expandedRowRender: (record) => (
+                          <SourceExpandedPanel
+                            record={record}
+                            dailySummary={parsedData.dailySummary}
+                            periodTotals={activePeriodTotals}
+                            isMonthWise={isMonthWise}
+                            isSubSourceView={isSubSourceActive}
+                          />
+                        ),
+                      }}
+                      summary={() => (
+                        <Table.Summary>
+                          <Table.Summary.Row>
+                            <Table.Summary.Cell index={0} />
+                            <Table.Summary.Cell index={1} align="center">
+                              Σ
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={2}
+                              colSpan={isSubSourceActive ? 2 : 1}
+                            >
+                              ALL{" "}
+                              {isSubSourceActive ? "SUB-SOURCES" : "SOURCES"} (
+                              {activeSummaryRows.length})
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isSubSourceActive ? 4 : 3}
+                              align="center"
+                            >
+                              {activeGrandTotal > 0 ? "100.0%" : "0.0%"}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isSubSourceActive ? 5 : 4}
+                              align="center"
+                            >
+                              {datesCount} {isMonthWise ? "Months" : "Days"}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isSubSourceActive ? 6 : 5}
+                              align="right"
+                            >
+                              {(datesCount > 0
+                                ? activeGrandTotal / datesCount
+                                : 0
+                              ).toFixed(1)}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isSubSourceActive ? 7 : 6}
+                              align="right"
+                            >
+                              {overallPeakCnt > 0 ? (
+                                <div>
+                                  <div style={{ fontWeight: 700 }}>
+                                    {formatCount(overallPeakCnt)}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: "10px",
+                                      color: "#64748b",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {overallPeakLabel}
+                                  </div>
+                                </div>
+                              ) : (
+                                "0"
+                              )}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isSubSourceActive ? 8 : 7}
+                              align="right"
+                            >
+                              <span
+                                style={{
+                                  fontWeight: 800,
+                                  color: isSubSourceActive
+                                    ? "#059669"
+                                    : "#4f46e5",
+                                }}
+                              >
+                                {formatCount(activeGrandTotal)}
+                              </span>
+                            </Table.Summary.Cell>
+                          </Table.Summary.Row>
+                        </Table.Summary>
+                      )}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <MatrixHoverTooltip ref={matrixTooltipRef} />
         </>
       )}
@@ -3448,7 +4756,7 @@ export default function AdmissionDetailsReport({
           zIndex: -1,
           pointerEvents: "none",
           fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+            "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
         {isExporting &&
@@ -3473,6 +4781,54 @@ export default function AdmissionDetailsReport({
             const pdfDateRange =
               sDateStr && eDateStr ? `${sDateStr} - ${eDateStr}` : "";
 
+            const normalizeFilterId = (val) => {
+              if (val === null || val === undefined) return "";
+              const trimmed = String(val).trim();
+              return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+            };
+            const activeRegionVal = normalizeFilterId(selectedRegionId);
+            const activeBranchVal = normalizeFilterId(selectedBranchId);
+            const matchedRegionObj = activeRegionVal
+              ? (regionOptions || []).find(
+                  (r) =>
+                    String(r?.id ?? r?.region_id ?? "").trim() ===
+                      activeRegionVal ||
+                    String(r?.name ?? r?.region_name ?? "")
+                      .toLowerCase()
+                      .trim() === activeRegionVal.toLowerCase(),
+                )
+              : null;
+            const pdfRegionLabel = activeRegionVal
+              ? matchedRegionObj?.name ||
+                matchedRegionObj?.region_name ||
+                (parsedData.allBranches || []).find(
+                  (b) =>
+                    String(b?.region_id ?? b?.regionId ?? "").trim() ===
+                    activeRegionVal,
+                )?.region_name ||
+                "All"
+              : "All";
+            const matchedBranchObj = activeBranchVal
+              ? (filterBranchOptions || []).find(
+                  (b) =>
+                    String(b?.id ?? b?.branch_id ?? "").trim() ===
+                      activeBranchVal ||
+                    String(b?.name ?? b?.branch_name ?? "")
+                      .toLowerCase()
+                      .trim() === activeBranchVal.toLowerCase(),
+                )
+              : null;
+            const pdfBranchLabel = activeBranchVal
+              ? matchedBranchObj?.name ||
+                matchedBranchObj?.branch_name ||
+                (parsedData.allBranches || []).find(
+                  (b) =>
+                    String(b?.branch_id ?? b?.id ?? "").trim() ===
+                    activeBranchVal,
+                )?.branch_name ||
+                "All"
+              : "All";
+
             const chunkArray = (arr, size) => {
               const out = [];
               for (let i = 0; i < arr.length; i += size) {
@@ -3484,36 +4840,64 @@ export default function AdmissionDetailsReport({
             const renderPdfSectionHeader = (
               title,
               subtitle,
-              accent = "#059669",
+              accent = "#4f46e5",
             ) => (
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-end",
+                  alignItems: "center",
                   borderBottom: `2px solid ${accent}`,
-                  paddingBottom: 8,
-                  marginBottom: 14,
+                  paddingBottom: 7,
+                  marginBottom: 12,
                 }}
               >
-                <div>
-                  <h2
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <img
+                    src="/crm.png"
+                    alt="ACTE CRM"
                     style={{
-                      margin: 0,
-                      fontSize: 15.5,
-                      fontWeight: 800,
-                      color: accent === "#0f172a" ? "#0f172a" : "#064e3b",
+                      width: 28,
+                      height: 28,
+                      objectFit: "contain",
+                      flexShrink: 0,
                     }}
-                  >
-                    {title}
-                  </h2>
-                  {subtitle && (
+                  />
+                  <div>
                     <div
-                      style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}
+                      style={{
+                        fontSize: 8.5,
+                        fontWeight: 800,
+                        color: "#1e3a8a",
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        marginBottom: 1,
+                      }}
                     >
-                      {subtitle}
+                      ACTE CRM Report
                     </div>
-                  )}
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: 15,
+                        fontWeight: 800,
+                        color: accent === "#0f172a" ? "#0f172a" : "#1e1b4b",
+                      }}
+                    >
+                      {title}
+                    </h2>
+                    {subtitle && (
+                      <div
+                        style={{
+                          fontSize: 9.5,
+                          color: "#64748b",
+                          marginTop: 1,
+                        }}
+                      >
+                        {subtitle}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div
                   style={{
@@ -3523,10 +4907,21 @@ export default function AdmissionDetailsReport({
                     lineHeight: 1.4,
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: "#059669" }}>
+                  <div style={{ fontWeight: 700, color: "#4f46e5" }}>
                     {pdfDateRange}
                   </div>
-                  <div>Mode: {selectedModeOfTraining || "All Modes"}</div>
+                  <div style={{ marginTop: "2px" }}>
+                    Mode: {selectedModeOfTraining || "All Modes"}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: "#64748b",
+                      marginTop: "2px",
+                    }}
+                  >
+                    Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
+                  </div>
                 </div>
               </div>
             );
@@ -3535,8 +4930,8 @@ export default function AdmissionDetailsReport({
 
             // SECTION 1: Overview KPIs + Date-Wise Ledger
             const dailyList = parsedData.dailySummary || [];
-            const dailyFirstLimit = 26;
-            const dailyContLimit = 38;
+            const dailyFirstLimit = 30;
+            const dailyContLimit = 40;
             const dailyChunks = [];
             if (dailyList.length <= dailyFirstLimit) {
               dailyChunks.push(dailyList);
@@ -3561,24 +4956,104 @@ export default function AdmissionDetailsReport({
                   style={PDF_PAGE_STYLE}
                 >
                   <div>
-                    {renderPdfSectionHeader(
-                      isFirst
-                        ? "ADMISSIONS DETAILED REPORT — EXECUTIVE OVERVIEW"
-                        : `DATE-WISE ADMISSIONS LEDGER (${dIdx + 1}/${dailyChunks.length})`,
-                      isFirst
-                        ? "Consolidated KPIs, Sources Breakdown & Date-Wise Performance"
-                        : "Continued Daily Admissions Ledger",
-                      "#059669",
-                    )}
-
-                    {isFirst && (
+                    {isFirst ? (
                       <>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            borderBottom: "2px solid #4f46e5",
+                            paddingBottom: 9,
+                            marginBottom: 12,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                            }}
+                          >
+                            <img
+                              src="/crm.png"
+                              alt="ACTE CRM"
+                              style={{
+                                width: 36,
+                                height: 36,
+                                objectFit: "contain",
+                                flexShrink: 0,
+                              }}
+                            />
+                            <div>
+                              <div
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: 800,
+                                  color: "#1e3a8a",
+                                  letterSpacing: "0.06em",
+                                  textTransform: "uppercase",
+                                  marginBottom: 1,
+                                }}
+                              >
+                                ACTE CRM Report
+                              </div>
+                              <h2
+                                style={{
+                                  margin: 0,
+                                  fontSize: 17,
+                                  fontWeight: 800,
+                                  color: "#1e1b4b",
+                                }}
+                              >
+                                ADMISSIONS DETAILED REPORT
+                              </h2>
+                              <div
+                                style={{
+                                  fontSize: 10.5,
+                                  color: "#64748b",
+                                  marginTop: 1,
+                                }}
+                              >
+                                {isMonthWise
+                                  ? "Month-Wise Admissions Audit Ledger"
+                                  : "Date-Wise Admissions Audit Ledger"}
+                              </div>
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              textAlign: "right",
+                              fontSize: 10.5,
+                              color: "#475569",
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+                              {pdfDateRange}
+                            </div>
+                            <div style={{ marginTop: "2px" }}>
+                              Mode: {selectedModeOfTraining || "All Modes"}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 10,
+                                color: "#64748b",
+                                marginTop: "2px",
+                              }}
+                            >
+                              Region: {pdfRegionLabel} &bull; Branch:{" "}
+                              {pdfBranchLabel}
+                            </div>
+                          </div>
+                        </div>
+
                         <div
                           style={{
                             display: "grid",
                             gridTemplateColumns: "repeat(4, 1fr)",
-                            gap: 10,
-                            marginBottom: 10,
+                            gap: 6,
+                            marginBottom: 13,
                           }}
                         >
                           {[
@@ -3587,7 +5062,7 @@ export default function AdmissionDetailsReport({
                               val: formatCount(
                                 parsedData.totals.total_admissions,
                               ),
-                              sub: `Daily Avg: ${parsedData.totals.daily_avg}`,
+                              sub: `${isMonthWise ? "Monthly Avg" : "Daily Avg"}: ${parsedData.totals.daily_avg}`,
                               color: "#059669",
                               bg: "#ecfdf5",
                             },
@@ -3598,7 +5073,7 @@ export default function AdmissionDetailsReport({
                               ),
                               sub: `${parsedData.totals.classroom_share}% Share`,
                               color: "#4f46e5",
-                              bg: "#eef2ff",
+                              bg: "#f5f3ff",
                             },
                             {
                               label: "ONLINE MODE",
@@ -3620,62 +5095,44 @@ export default function AdmissionDetailsReport({
                               style={{
                                 background: c.bg,
                                 border: "1px solid #e2e8f0",
-                                borderRadius: 8,
-                                padding: "8px 10px",
+                                borderRadius: 6,
+                                padding: "7px 9px",
                               }}
                             >
                               <div
                                 style={{
-                                  fontSize: 8.5,
+                                  fontSize: 7.5,
                                   fontWeight: 700,
                                   color: "#475569",
+                                  whiteSpace: "nowrap",
                                 }}
                               >
                                 {c.label}
                               </div>
                               <div
                                 style={{
-                                  fontSize: 16,
+                                  fontSize: 12.5,
                                   fontWeight: 800,
                                   color: c.color,
-                                  margin: "2px 0",
+                                  marginTop: 2,
+                                  whiteSpace: "nowrap",
                                 }}
                               >
                                 {c.val}
                               </div>
-                              <div style={{ fontSize: 8.5, color: "#64748b" }}>
+                              <div style={{ fontSize: 8, color: "#64748b" }}>
                                 {c.sub}
                               </div>
                             </div>
                           ))}
                         </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            background: "#f8fafc",
-                            border: "1px solid #e2e8f0",
-                            borderRadius: 6,
-                            padding: "6px 10px",
-                            marginBottom: 12,
-                            fontSize: 9,
-                          }}
-                        >
-                          {SOURCE_FIELDS.map((sf) => (
-                            <div key={sf.key}>
-                              <span style={{ color: "#64748b" }}>
-                                {sf.label}:{" "}
-                              </span>
-                              <strong style={{ color: sf.color }}>
-                                {formatCount(
-                                  parsedData.totals.sources[sf.key] || 0,
-                                )}
-                              </strong>
-                            </div>
-                          ))}
-                        </div>
                       </>
+                    ) : (
+                      renderPdfSectionHeader(
+                        `${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} ADMISSIONS LEDGER (${dIdx + 1}/${dailyChunks.length})`,
+                        `${dailyList.length} ${isMonthWise ? "Months" : "Days"} Breakdown — Continued`,
+                        "#4f46e5",
+                      )
                     )}
 
                     <table
@@ -3686,12 +5143,12 @@ export default function AdmissionDetailsReport({
                       }}
                     >
                       <thead>
-                        <tr style={{ background: "#065f46", color: "#ffffff" }}>
+                        <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
                           <th style={{ padding: "5px 4px", textAlign: "left" }}>
-                            Date
+                            {isMonthWise ? "Month" : "Date"}
                           </th>
                           <th style={{ padding: "5px 4px", textAlign: "left" }}>
-                            Day
+                            {isMonthWise ? "Cycle" : "Day"}
                           </th>
                           <th
                             style={{ padding: "5px 4px", textAlign: "right" }}
@@ -3731,7 +5188,7 @@ export default function AdmissionDetailsReport({
                       <tbody>
                         {dChunk.map((d, idx) => (
                           <tr
-                            key={d.date || idx}
+                            key={d.key || d.date || idx}
                             style={{
                               background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
                               borderBottom: "1px solid #e2e8f0",
@@ -3741,7 +5198,7 @@ export default function AdmissionDetailsReport({
                               {d.displayDate}
                             </td>
                             <td style={{ padding: "4px", color: "#475569" }}>
-                              {d.weekday.slice(0, 3)}
+                              {isMonthWise ? d.weekday : d.weekday.slice(0, 3)}
                             </td>
                             <td
                               style={{
@@ -3797,14 +5254,14 @@ export default function AdmissionDetailsReport({
                         {isLast && (
                           <tr
                             style={{
-                              background: "#ecfdf5",
-                              borderTop: "2px solid #059669",
+                              background: "#f5f3ff",
+                              borderTop: "2px solid #4f46e5",
                               fontWeight: 800,
                             }}
                           >
                             <td
                               colSpan={2}
-                              style={{ padding: "5px 4px", color: "#064e3b" }}
+                              style={{ padding: "5px 4px", color: "#1e1b4b" }}
                             >
                               GRAND TOTAL
                             </td>
@@ -3890,7 +5347,7 @@ export default function AdmissionDetailsReport({
                           : ""
                       }`,
                       `${branchList.length} Branches Consolidated Totals`,
-                      "#059669",
+                      "#4f46e5",
                     )}
                     <table
                       style={{
@@ -3900,7 +5357,7 @@ export default function AdmissionDetailsReport({
                       }}
                     >
                       <thead>
-                        <tr style={{ background: "#065f46", color: "#ffffff" }}>
+                        <tr style={{ background: "#4338ca", color: "#ffffff" }}>
                           <th style={{ padding: "6px", textAlign: "left" }}>
                             Branch
                           </th>
@@ -3983,14 +5440,14 @@ export default function AdmissionDetailsReport({
                         {isLastBranchChunk && (
                           <tr
                             style={{
-                              background: "#ecfdf5",
-                              borderTop: "2px solid #059669",
+                              background: "#f5f3ff",
+                              borderTop: "2px solid #4f46e5",
                               fontWeight: 800,
                             }}
                           >
                             <td
                               colSpan={2}
-                              style={{ padding: "6px", color: "#064e3b" }}
+                              style={{ padding: "6px", color: "#1e1b4b" }}
                             >
                               GRAND TOTAL ({branchList.length} Branches)
                             </td>
@@ -4021,175 +5478,375 @@ export default function AdmissionDetailsReport({
               );
             });
 
-            // SECTION 3: Branch Date-Wise Matrix
-            const dateBlocks = chunkArray(matrixDates, 9);
-            const branchRowChunks = chunkArray(branchList, 34);
-            dateBlocks.forEach((dBlock, dBlockIdx) => {
-              branchRowChunks.forEach((bChunk, bRowIdx) => {
-                const isLastRowChunk = bRowIdx === branchRowChunks.length - 1;
+            const dateBlocks = isMonthWise
+              ? chunkArray(matrixDates, 7)
+              : groupDatesSundayToSaturday(matrixDates, 7);
+
+            const appendPackedAdmissionMatrixPages = ({
+              sectionKey,
+              sectionTitle,
+              accent,
+              headerBg,
+              records,
+              maxRowsPerChunk,
+              leftCols,
+              dateColWidth,
+              totalColWidth,
+            }) => {
+              const rowChunks = chunkArray(records, maxRowsPerChunk);
+              const MAX_PAGE_BLOCKS_HEIGHT = 880;
+              const blocks = [];
+
+              dateBlocks.forEach((dBlock, dBlockIdx) => {
+                const firstLabel =
+                  dBlock[0]?.shortDate || dBlock[0]?.displayDate || "";
+                const lastLabel =
+                  dBlock[dBlock.length - 1]?.shortDate ||
+                  dBlock[dBlock.length - 1]?.displayDate ||
+                  firstLabel;
+                const dRangeLabel =
+                  dBlock.length > 0
+                    ? `${firstLabel}${dBlock.length > 1 ? ` to ${lastLabel}` : ""}`
+                    : "";
+
+                rowChunks.forEach((rChunk, rChunkIdx) => {
+                  const isLastRowChunk = rChunkIdx === rowChunks.length - 1;
+                  const estHeight =
+                    56 + rChunk.length * 19 + (isLastRowChunk ? 21 : 0);
+
+                  blocks.push({
+                    key: `${sectionKey}-${dBlockIdx}-${rChunkIdx}`,
+                    startLabel: firstLabel,
+                    endLabel: lastLabel,
+                    estHeight,
+                    element: (
+                      <div
+                        key={`blk-${sectionKey}-${dBlockIdx}-${rChunkIdx}`}
+                        style={{ marginBottom: 10 }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "3.5px 8px",
+                            marginBottom: 4,
+                            borderRadius: 4,
+                            background: `${accent}12`,
+                            borderLeft: `3px solid ${accent}`,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 800,
+                              color: accent,
+                            }}
+                          >
+                            {isMonthWise ? "MONTH GROUP" : "WEEK"}{" "}
+                            {dBlockIdx + 1}/{dateBlocks.length}
+                            {rowChunks.length > 1
+                              ? ` (${rChunkIdx + 1}/${rowChunks.length})`
+                              : ""}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 8.5,
+                              fontWeight: 600,
+                              color: "#475569",
+                            }}
+                          >
+                            {dRangeLabel}
+                          </span>
+                        </div>
+
+                        <table
+                          style={{
+                            width: "100%",
+                            borderCollapse: "collapse",
+                            fontSize: 8.5,
+                            tableLayout: "fixed",
+                          }}
+                        >
+                          <thead>
+                            <tr
+                              style={{ background: headerBg, color: "#ffffff" }}
+                            >
+                              {leftCols.map((col) => (
+                                <th
+                                  key={`th-${col.key}`}
+                                  style={{
+                                    padding: "4px 4px",
+                                    textAlign: col.align || "left",
+                                    width: col.width,
+                                  }}
+                                >
+                                  {col.label}
+                                </th>
+                              ))}
+                              {dBlock.map((d) => (
+                                <th
+                                  key={`th-${d.key}`}
+                                  style={{
+                                    padding: "3.5px 3px",
+                                    textAlign: "right",
+                                    width: dateColWidth,
+                                    lineHeight: 1.15,
+                                  }}
+                                >
+                                  <div>{d.shortDate || d.displayDate}</div>
+                                  {d.weekday && (
+                                    <div
+                                      style={{
+                                        fontSize: 7,
+                                        fontWeight: 500,
+                                        opacity: 0.85,
+                                      }}
+                                    >
+                                      {d.weekday}
+                                    </div>
+                                  )}
+                                </th>
+                              ))}
+                              <th
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: "right",
+                                  width: totalColWidth,
+                                }}
+                              >
+                                Total
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rChunk.map((rec, idx) => {
+                              const rowBlockTotal = dBlock.reduce(
+                                (s, d) =>
+                                  s + (rec.dailyMap?.[d.key]?.admissions || 0),
+                                0,
+                              );
+                              return (
+                                <tr
+                                  key={`tr-${rec.id || idx}`}
+                                  style={{
+                                    background:
+                                      idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                    borderBottom: "1px solid #e2e8f0",
+                                  }}
+                                >
+                                  {leftCols.map((col) => (
+                                    <td
+                                      key={`td-${col.key}`}
+                                      style={{
+                                        padding: "4px 4px",
+                                        textAlign: col.align || "left",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                        ...col.cellStyle,
+                                      }}
+                                    >
+                                      {col.render(rec)}
+                                    </td>
+                                  ))}
+                                  {dBlock.map((d) => {
+                                    const val =
+                                      rec.dailyMap?.[d.key]?.admissions || 0;
+                                    return (
+                                      <td
+                                        key={`td-${rec.id}-${d.key}`}
+                                        style={{
+                                          padding: "4px 3px",
+                                          textAlign: "right",
+                                          whiteSpace: "nowrap",
+                                          color:
+                                            val > 0 ? "#059669" : "#94a3b8",
+                                          fontWeight: val > 0 ? 700 : 400,
+                                        }}
+                                      >
+                                        {val > 0 ? formatCount(val) : "–"}
+                                      </td>
+                                    );
+                                  })}
+                                  <td
+                                    style={{
+                                      padding: "4px 4px",
+                                      textAlign: "right",
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 800,
+                                      color:
+                                        rowBlockTotal > 0
+                                          ? "#047857"
+                                          : "#94a3b8",
+                                    }}
+                                  >
+                                    {rowBlockTotal > 0
+                                      ? formatCount(rowBlockTotal)
+                                      : "–"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+
+                            {isLastRowChunk && (
+                              <tr
+                                style={{
+                                  background: "#ecfdf5",
+                                  borderTop: "1.5px solid #059669",
+                                  fontWeight: 800,
+                                }}
+                              >
+                                <td
+                                  colSpan={leftCols.length}
+                                  style={{
+                                    padding: "4.5px 4px",
+                                    color: "#064e3b",
+                                  }}
+                                >
+                                  GRAND TOTAL
+                                </td>
+                                {dBlock.map((d) => {
+                                  const sumVal = records.reduce(
+                                    (s, item) =>
+                                      s +
+                                      (item.dailyMap?.[d.key]?.admissions || 0),
+                                    0,
+                                  );
+                                  return (
+                                    <td
+                                      key={`tot-${d.key}`}
+                                      style={{
+                                        padding: "4.5px 3px",
+                                        textAlign: "right",
+                                        whiteSpace: "nowrap",
+                                        color:
+                                          sumVal > 0 ? "#059669" : "#94a3b8",
+                                      }}
+                                    >
+                                      {sumVal > 0 ? formatCount(sumVal) : "–"}
+                                    </td>
+                                  );
+                                })}
+                                {(() => {
+                                  const blockGrandTotal = records.reduce(
+                                    (s, item) =>
+                                      s +
+                                      dBlock.reduce(
+                                        (ds, d) =>
+                                          ds +
+                                          (item.dailyMap?.[d.key]?.admissions ||
+                                            0),
+                                        0,
+                                      ),
+                                    0,
+                                  );
+                                  return (
+                                    <td
+                                      style={{
+                                        padding: "4.5px 4px",
+                                        textAlign: "right",
+                                        whiteSpace: "nowrap",
+                                        color:
+                                          blockGrandTotal > 0
+                                            ? "#047857"
+                                            : "#94a3b8",
+                                      }}
+                                    >
+                                      {blockGrandTotal > 0
+                                        ? formatCount(blockGrandTotal)
+                                        : "–"}
+                                    </td>
+                                  );
+                                })()}
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    ),
+                  });
+                });
+              });
+
+              const packedPages = [];
+              let currentBlocks = [];
+              let usedHeight = 0;
+
+              blocks.forEach((blk) => {
+                if (
+                  currentBlocks.length > 0 &&
+                  usedHeight + blk.estHeight > MAX_PAGE_BLOCKS_HEIGHT
+                ) {
+                  packedPages.push(currentBlocks);
+                  currentBlocks = [];
+                  usedHeight = 0;
+                }
+                currentBlocks.push(blk);
+                usedHeight += blk.estHeight;
+              });
+              if (currentBlocks.length > 0) {
+                packedPages.push(currentBlocks);
+              }
+
+              packedPages.forEach((pageBlocks, pageIdx) => {
+                const pStart = pageBlocks[0]?.startLabel || "";
+                const pEnd =
+                  pageBlocks[pageBlocks.length - 1]?.endLabel || pStart;
+                const pageRange =
+                  pStart && pEnd && pStart !== pEnd
+                    ? `${pStart} to ${pEnd}`
+                    : pStart;
+
                 pdfPages.push(
                   <div
-                    key={`pdf-br-dw-${dBlockIdx}-${bRowIdx}`}
+                    key={`pdf-${sectionKey}-${pageIdx}`}
                     className="accounts_pdf_page"
                     style={PDF_PAGE_STYLE}
                   >
                     <div>
                       {renderPdfSectionHeader(
-                        `BRANCH BREAKDOWN — DATE-WISE${
-                          dateBlocks.length > 1
-                            ? ` (Dates ${dBlockIdx + 1}/${dateBlocks.length})`
+                        `${sectionTitle}${
+                          packedPages.length > 1
+                            ? ` • (${pageIdx + 1}/${packedPages.length})`
                             : ""
                         }`,
-                        `Daily Admissions per Branch (${dBlock[0]?.shortDate || ""} to ${dBlock[dBlock.length - 1]?.shortDate || ""})`,
-                        "#059669",
+                        `${isMonthWise ? "Monthly" : "Weekly (Sun–Sat)"} Admissions Breakdown${pageRange ? ` (${pageRange})` : ""}`,
+                        accent,
                       )}
-                      <table
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          fontSize: 8.5,
-                        }}
-                      >
-                        <thead>
-                          <tr
-                            style={{ background: "#065f46", color: "#ffffff" }}
-                          >
-                            <th style={{ padding: "5px", textAlign: "left" }}>
-                              Branch
-                            </th>
-                            <th style={{ padding: "5px", textAlign: "left" }}>
-                              Region
-                            </th>
-                            {dBlock.map((d) => (
-                              <th
-                                key={d.key}
-                                style={{
-                                  padding: "5px 4px",
-                                  textAlign: "right",
-                                }}
-                              >
-                                {d.shortDate}
-                              </th>
-                            ))}
-                            <th style={{ padding: "5px", textAlign: "right" }}>
-                              Total
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {bChunk.map((b, idx) => (
-                            <tr
-                              key={b.id || idx}
-                              style={{
-                                background:
-                                  idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                                borderBottom: "1px solid #e2e8f0",
-                              }}
-                            >
-                              <td
-                                style={{
-                                  padding: "4.5px 5px",
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {b.name}
-                              </td>
-                              <td
-                                style={{
-                                  padding: "4.5px 5px",
-                                  color: "#475569",
-                                }}
-                              >
-                                {b.region_name}
-                              </td>
-                              {dBlock.map((d) => {
-                                const val =
-                                  b.dailyMap?.[d.key]?.admissions || 0;
-                                return (
-                                  <td
-                                    key={d.key}
-                                    style={{
-                                      padding: "4.5px 4px",
-                                      textAlign: "right",
-                                      color: val > 0 ? "#059669" : "#94a3b8",
-                                      fontWeight: val > 0 ? 700 : 400,
-                                    }}
-                                  >
-                                    {val > 0 ? formatCount(val) : "–"}
-                                  </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "4.5px 5px",
-                                  textAlign: "right",
-                                  fontWeight: 800,
-                                  color: "#047857",
-                                }}
-                              >
-                                {formatCount(b.admissions)}
-                              </td>
-                            </tr>
-                          ))}
-
-                          {isLastRowChunk && (
-                            <tr
-                              style={{
-                                background: "#ecfdf5",
-                                borderTop: "2px solid #059669",
-                                fontWeight: 800,
-                              }}
-                            >
-                              <td
-                                colSpan={2}
-                                style={{
-                                  padding: "5.5px 5px",
-                                  color: "#064e3b",
-                                }}
-                              >
-                                GRAND TOTAL
-                              </td>
-                              {dBlock.map((d) => {
-                                const sumVal = branchList.reduce(
-                                  (s, br) =>
-                                    s + (br.dailyMap?.[d.key]?.admissions || 0),
-                                  0,
-                                );
-                                return (
-                                  <td
-                                    key={`pdf-br-tot-${d.key}`}
-                                    style={{
-                                      padding: "5.5px 4px",
-                                      textAlign: "right",
-                                      color: sumVal > 0 ? "#059669" : "#94a3b8",
-                                    }}
-                                  >
-                                    {sumVal > 0 ? formatCount(sumVal) : "–"}
-                                  </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "5.5px 5px",
-                                  textAlign: "right",
-                                  color: "#047857",
-                                }}
-                              >
-                                {formatCount(
-                                  branchList.reduce(
-                                    (s, br) => s + (br.admissions || 0),
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
+                      {pageBlocks.map((b) => b.element)}
                     </div>
                   </div>,
                 );
               });
+            };
+
+            // SECTION 3: Branch Date-Wise / Month-Wise Matrix
+            appendPackedAdmissionMatrixPages({
+              sectionKey: "br-dw",
+              sectionTitle: `BRANCH BREAKDOWN — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#4f46e5",
+              headerBg: "#4338ca",
+              records: branchList,
+              maxRowsPerChunk: 34,
+              dateColWidth: "66px",
+              totalColWidth: "74px",
+              leftCols: [
+                {
+                  key: "branch",
+                  label: "Branch",
+                  width: "120px",
+                  cellStyle: { fontWeight: 700 },
+                  render: (b) => b.name,
+                },
+                {
+                  key: "region",
+                  label: "Region",
+                  width: "70px",
+                  cellStyle: { color: "#475569" },
+                  render: (b) => b.region_name,
+                },
+              ],
             });
 
             // SECTION 4: USER PERFORMANCE LEDGER — SUMMARY
@@ -4353,67 +6010,563 @@ export default function AdmissionDetailsReport({
               );
             });
 
-            // SECTION 5: USER PERFORMANCE LEDGER — DATE-WISE
-            const userRowChunks = chunkArray(usersList, 34);
-            dateBlocks.forEach((dBlock, dBlockIdx) => {
-              userRowChunks.forEach((uChunk, uRowIdx) => {
-                const isLastRowChunk = uRowIdx === userRowChunks.length - 1;
-                pdfPages.push(
-                  <div
-                    key={`pdf-usr-dw-${dBlockIdx}-${uRowIdx}`}
-                    className="accounts_pdf_page"
-                    style={PDF_PAGE_STYLE}
-                  >
-                    <div>
-                      {renderPdfSectionHeader(
-                        `USER PERFORMANCE LEDGER — DATE-WISE${
-                          dateBlocks.length > 1
-                            ? ` (Dates ${dBlockIdx + 1}/${dateBlocks.length})`
-                            : ""
-                        }`,
-                        `Daily Admissions per User (${dBlock[0]?.shortDate || ""} to ${dBlock[dBlock.length - 1]?.shortDate || ""})`,
-                        "#0f172a",
-                      )}
+            // SECTION 5: USER PERFORMANCE LEDGER — DATE-WISE / MONTH-WISE
+            appendPackedAdmissionMatrixPages({
+              sectionKey: "usr-dw",
+              sectionTitle: `USER PERFORMANCE LEDGER — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#0f172a",
+              headerBg: "#0f172a",
+              records: usersList,
+              maxRowsPerChunk: 34,
+              dateColWidth: "60px",
+              totalColWidth: "66px",
+              leftCols: [
+                {
+                  key: "id",
+                  label: "ID",
+                  width: "54px",
+                  cellStyle: { fontWeight: 700, color: "#059669" },
+                  render: (u) => u.view_user_id,
+                },
+                {
+                  key: "name",
+                  label: "User Name",
+                  width: "108px",
+                  cellStyle: { fontWeight: 600 },
+                  render: (u) => u.user_name,
+                },
+                {
+                  key: "branch",
+                  label: "Branch",
+                  width: "80px",
+                  cellStyle: { color: "#475569" },
+                  render: (u) => u.branch_name,
+                },
+              ],
+            });
+
+            // -----------------------------------------------------------------
+            // SECTION 6: Lead Sources & Sub-Sources — Summary + Date-Wise Matrix
+            // (Matches AccountsDetailsReport Payment Modes & Banks format)
+            // -----------------------------------------------------------------
+            const appendSourceMatrixPdfPages = ({
+              sectionKey,
+              sectionTitle,
+              accent,
+              blockLabel,
+              records,
+              periodTotalsMap,
+              leftCols,
+              dateColWidth,
+              totalColWidth,
+            }) => {
+              const datesList = parsedData.dailySummary || [];
+              const dateBlocks = isMonthWise
+                ? chunkArray(datesList, 7)
+                : groupDatesSundayToSaturday(datesList, 7);
+              const MAX_PAGE_BLOCKS_HEIGHT = 880;
+              const perRowH = 19;
+              const totalRowH = 21;
+              const metricBlocks = [];
+
+              dateBlocks.forEach((dBlock, dBlockIdx) => {
+                const firstLabel =
+                  dBlock[0]?.shortDate || dBlock[0]?.displayDate || "";
+                const lastLabel =
+                  dBlock[dBlock.length - 1]?.shortDate ||
+                  dBlock[dBlock.length - 1]?.displayDate ||
+                  firstLabel;
+                const dRangeLabel =
+                  dBlock.length > 0
+                    ? `${firstLabel}${dBlock.length > 1 ? ` to ${lastLabel}` : ""}`
+                    : "";
+                const estHeight =
+                  56 + Math.max(1, records.length) * perRowH + totalRowH;
+                const blockTotalCnt = dBlock.reduce(
+                  (s, d) => s + toSafeCount(periodTotalsMap?.[d.key]),
+                  0,
+                );
+
+                metricBlocks.push({
+                  key: `${sectionKey}-${dBlockIdx}`,
+                  startLabel: firstLabel,
+                  endLabel: lastLabel,
+                  estHeight,
+                  element: (
+                    <div
+                      key={`blk-${sectionKey}-${dBlockIdx}`}
+                      style={{ marginBottom: 12 }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "3.5px 8px",
+                          marginBottom: 4,
+                          borderRadius: 4,
+                          background: `${accent}12`,
+                          borderLeft: `3px solid ${accent}`,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 800,
+                            color: accent,
+                            letterSpacing: "0.02em",
+                          }}
+                        >
+                          {blockLabel}
+                          {dateBlocks.length > 1
+                            ? ` • ${isMonthWise ? "Group" : "Week"} ${dBlockIdx + 1}/${dateBlocks.length}`
+                            : ""}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: 600,
+                            color: "#475569",
+                          }}
+                        >
+                          {dRangeLabel}
+                        </span>
+                      </div>
+
                       <table
                         style={{
                           width: "100%",
                           borderCollapse: "collapse",
                           fontSize: 8.5,
+                          tableLayout: "fixed",
                         }}
                       >
                         <thead>
                           <tr
-                            style={{ background: "#0f172a", color: "#ffffff" }}
+                            style={{
+                              background: accent,
+                              color: "#ffffff",
+                            }}
                           >
-                            <th style={{ padding: "5px", textAlign: "left" }}>
-                              ID
-                            </th>
-                            <th style={{ padding: "5px", textAlign: "left" }}>
-                              User Name
-                            </th>
-                            <th style={{ padding: "5px", textAlign: "left" }}>
-                              Branch
-                            </th>
-                            {dBlock.map((d) => (
+                            {leftCols.map((col) => (
                               <th
-                                key={d.key}
+                                key={`th-${col.key}`}
                                 style={{
-                                  padding: "5px 4px",
-                                  textAlign: "right",
+                                  padding: "4px 4px",
+                                  textAlign: col.align || "left",
+                                  width: col.width,
                                 }}
                               >
-                                {d.shortDate}
+                                {col.label}
                               </th>
                             ))}
-                            <th style={{ padding: "5px", textAlign: "right" }}>
+                            {dBlock.map((d) => (
+                              <th
+                                key={`th-${sectionKey}-${d.key}`}
+                                style={{
+                                  padding: "3.5px 3px",
+                                  textAlign: "right",
+                                  width: dateColWidth,
+                                  lineHeight: 1.15,
+                                }}
+                              >
+                                <div>{d.shortDate || d.displayDate}</div>
+                                {d.weekday && (
+                                  <div
+                                    style={{
+                                      fontSize: 7,
+                                      fontWeight: 500,
+                                      opacity: 0.85,
+                                    }}
+                                  >
+                                    {d.weekday}
+                                  </div>
+                                )}
+                              </th>
+                            ))}
+                            <th
+                              style={{
+                                padding: "4px 4px",
+                                textAlign: "right",
+                                width: totalColWidth,
+                              }}
+                            >
                               Total
                             </th>
                           </tr>
                         </thead>
                         <tbody>
-                          {uChunk.map((u, idx) => (
+                          {records.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={leftCols.length + dBlock.length + 1}
+                                style={{
+                                  padding: "10px 6px",
+                                  textAlign: "center",
+                                  color: "#94a3b8",
+                                }}
+                              >
+                                No records available
+                              </td>
+                            </tr>
+                          ) : (
+                            records.map((rec, idx) => {
+                              const rowBlockTotal = dBlock.reduce(
+                                (s, d) =>
+                                  s + toSafeCount(rec.dailyMap?.[d.key]),
+                                0,
+                              );
+                              return (
+                                <tr
+                                  key={`tr-${sectionKey}-${rec.key || idx}`}
+                                  style={{
+                                    background:
+                                      idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                    borderBottom: "1px solid #e2e8f0",
+                                  }}
+                                >
+                                  {leftCols.map((col) => (
+                                    <td
+                                      key={`td-${col.key}`}
+                                      style={{
+                                        padding: "4px 4px",
+                                        textAlign: col.align || "left",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                        ...col.cellStyle,
+                                      }}
+                                    >
+                                      {col.render(rec)}
+                                    </td>
+                                  ))}
+                                  {dBlock.map((d) => {
+                                    const val = toSafeCount(
+                                      rec.dailyMap?.[d.key],
+                                    );
+                                    return (
+                                      <td
+                                        key={`td-${sectionKey}-${rec.key}-${d.key}`}
+                                        style={{
+                                          padding: "4px 3px",
+                                          textAlign: "right",
+                                          whiteSpace: "nowrap",
+                                          color: val > 0 ? accent : "#94a3b8",
+                                          fontWeight: val > 0 ? 700 : 400,
+                                        }}
+                                      >
+                                        {val > 0 ? formatCount(val) : "–"}
+                                      </td>
+                                    );
+                                  })}
+                                  <td
+                                    style={{
+                                      padding: "4px 4px",
+                                      textAlign: "right",
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 800,
+                                      color:
+                                        rowBlockTotal > 0 ? accent : "#94a3b8",
+                                    }}
+                                  >
+                                    {rowBlockTotal > 0
+                                      ? formatCount(rowBlockTotal)
+                                      : "–"}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+
+                          <tr
+                            style={{
+                              background: "#f5f3ff",
+                              borderTop: `1.5px solid ${accent}`,
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              colSpan={leftCols.length}
+                              style={{
+                                padding: "4.5px 4px",
+                                color: "#1e1b4b",
+                              }}
+                            >
+                              GRAND TOTAL
+                            </td>
+                            {dBlock.map((d) => {
+                              const sumVal = toSafeCount(
+                                periodTotalsMap?.[d.key],
+                              );
+                              return (
+                                <td
+                                  key={`tot-${sectionKey}-${d.key}`}
+                                  style={{
+                                    padding: "4.5px 3px",
+                                    textAlign: "right",
+                                    whiteSpace: "nowrap",
+                                    color: sumVal > 0 ? accent : "#94a3b8",
+                                  }}
+                                >
+                                  {sumVal > 0 ? formatCount(sumVal) : "–"}
+                                </td>
+                              );
+                            })}
+                            <td
+                              style={{
+                                padding: "4.5px 4px",
+                                textAlign: "right",
+                                whiteSpace: "nowrap",
+                                color: blockTotalCnt > 0 ? accent : "#94a3b8",
+                              }}
+                            >
+                              {blockTotalCnt > 0
+                                ? formatCount(blockTotalCnt)
+                                : "–"}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  ),
+                });
+              });
+
+              const packedPages = [];
+              let currentBlocks = [];
+              let currentHeight = 0;
+
+              metricBlocks.forEach((blk) => {
+                if (
+                  currentBlocks.length > 0 &&
+                  currentHeight + blk.estHeight > MAX_PAGE_BLOCKS_HEIGHT
+                ) {
+                  packedPages.push(currentBlocks);
+                  currentBlocks = [blk];
+                  currentHeight = blk.estHeight;
+                } else {
+                  currentBlocks.push(blk);
+                  currentHeight += blk.estHeight;
+                }
+              });
+              if (currentBlocks.length > 0) {
+                packedPages.push(currentBlocks);
+              }
+              if (packedPages.length === 0) {
+                packedPages.push([]);
+              }
+
+              packedPages.forEach((pageBlocks, pageIdx) => {
+                const pageStart = pageBlocks[0]?.startLabel || "";
+                const pageEnd =
+                  pageBlocks[pageBlocks.length - 1]?.endLabel || pageStart;
+                const pageRange = pageStart
+                  ? pageEnd && pageEnd !== pageStart
+                    ? `${pageStart} to ${pageEnd}`
+                    : pageStart
+                  : "";
+
+                pdfPages.push(
+                  <div
+                    key={`pdf-${sectionKey}-p${pageIdx}`}
+                    className="accounts_pdf_page"
+                    style={PDF_PAGE_STYLE}
+                  >
+                    <div>
+                      {renderPdfSectionHeader(
+                        `${sectionTitle}${
+                          packedPages.length > 1
+                            ? ` • (${pageIdx + 1}/${packedPages.length})`
+                            : ""
+                        }`,
+                        `${isMonthWise ? "Monthly" : "Weekly (Sun–Sat)"} Breakdown${pageRange ? ` (${pageRange})` : ""}`,
+                        accent,
+                      )}
+                      {pageBlocks.map((b) => b.element)}
+                    </div>
+                  </div>,
+                );
+              });
+            };
+
+            const buildPdfSourceSummaryBlock = ({
+              title,
+              accent,
+              isSubView,
+              records,
+              grandTotal,
+              periodTotalsMap,
+            }) => {
+              const datesList = parsedData.dailySummary || [];
+              const datesLen = datesList.length;
+              let overallPeakVal = 0;
+              let overallPeakDate = "—";
+              datesList.forEach((d) => {
+                const pv = toSafeCount(periodTotalsMap?.[d.key]);
+                if (pv > overallPeakVal) {
+                  overallPeakVal = pv;
+                  overallPeakDate = d.shortDate || d.displayDate || "—";
+                }
+              });
+
+              return (
+                <div style={{ marginBottom: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "4px 8px",
+                      marginBottom: 4,
+                      borderRadius: 4,
+                      background: `${accent}12`,
+                      borderLeft: `3px solid ${accent}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        color: accent,
+                        letterSpacing: "0.02em",
+                      }}
+                    >
+                      {title}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        fontWeight: 700,
+                        color: "#334155",
+                      }}
+                    >
+                      {(records || []).length}{" "}
+                      {isSubView ? "Sub-Sources" : "Sources"} •{" "}
+                      {formatCount(grandTotal)}
+                    </span>
+                  </div>
+
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      fontSize: 8.5,
+                      tableLayout: "fixed",
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ background: accent, color: "#ffffff" }}>
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "28px",
+                          }}
+                        >
+                          #
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "left",
+                            width: isSubView ? "148px" : "180px",
+                          }}
+                        >
+                          {isSubView ? "Sub-Source" : "Lead Source"}
+                        </th>
+                        {isSubView && (
+                          <th
+                            style={{
+                              padding: "4px 4px",
+                              textAlign: "left",
+                              width: "76px",
+                            }}
+                          >
+                            Channel
+                          </th>
+                        )}
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "54px",
+                          }}
+                        >
+                          Share
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "74px",
+                          }}
+                        >
+                          {isMonthWise ? "Active Mos" : "Active Days"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "84px",
+                          }}
+                        >
+                          {isMonthWise ? "Monthly Avg" : "Daily Avg"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "102px",
+                          }}
+                        >
+                          {isMonthWise ? "Peak Month" : "Peak Day"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "86px",
+                          }}
+                        >
+                          Total
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(records || []).length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={isSubView ? 8 : 7}
+                            style={{
+                              padding: "10px 6px",
+                              textAlign: "center",
+                              color: "#94a3b8",
+                            }}
+                          >
+                            No records available
+                          </td>
+                        </tr>
+                      ) : (
+                        (records || []).map((rec, idx) => {
+                          let activeCount = 0;
+                          let peakCnt = 0;
+                          let peakLbl = "—";
+                          datesList.forEach((d) => {
+                            const v = toSafeCount(rec.dailyMap?.[d.key]);
+                            if (v > 0) {
+                              activeCount += 1;
+                              if (v > peakCnt) {
+                                peakCnt = v;
+                                peakLbl = d.shortDate || d.displayDate || "—";
+                              }
+                            }
+                          });
+                          const cnt = toSafeCount(rec.count);
+                          const avgCnt = datesLen > 0 ? cnt / datesLen : 0;
+
+                          return (
                             <tr
-                              key={u.id || idx}
+                              key={`pdf-src-sum-${title}-${rec.key || idx}`}
                               style={{
                                 background:
                                   idx % 2 === 0 ? "#ffffff" : "#f8fafc",
@@ -4422,115 +6575,260 @@ export default function AdmissionDetailsReport({
                             >
                               <td
                                 style={{
-                                  padding: "4px 5px",
+                                  padding: "3.5px 4px",
+                                  textAlign: "center",
+                                  color: "#64748b",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {idx + 1}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "3.5px 5px",
                                   fontWeight: 700,
-                                  color: "#059669",
+                                  color: "#0f172a",
                                 }}
                               >
-                                {u.view_user_id}
+                                {rec.name}
                               </td>
+                              {isSubView && (
+                                <td
+                                  style={{
+                                    padding: "3.5px 4px",
+                                    color: "#475569",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {rec.parent}
+                                </td>
+                              )}
                               <td
-                                style={{ padding: "4px 5px", fontWeight: 600 }}
+                                style={{
+                                  padding: "3.5px 4px",
+                                  textAlign: "center",
+                                  color: cnt > 0 ? accent : "#94a3b8",
+                                  fontWeight: 700,
+                                }}
                               >
-                                {u.user_name}
+                                {rec.share}%
                               </td>
                               <td
                                 style={{
-                                  padding: "4px 5px",
-                                  color: "#475569",
+                                  padding: "3.5px 4px",
+                                  textAlign: "center",
+                                  color:
+                                    activeCount > 0 ? "#334155" : "#94a3b8",
                                 }}
                               >
-                                {u.branch_name}
+                                {activeCount} / {datesLen}
                               </td>
-                              {dBlock.map((d) => {
-                                const val =
-                                  u.dailyMap?.[d.key]?.admissions || 0;
-                                return (
-                                  <td
-                                    key={d.key}
-                                    style={{
-                                      padding: "4px 4px",
-                                      textAlign: "right",
-                                      color: val > 0 ? "#059669" : "#94a3b8",
-                                      fontWeight: val > 0 ? 700 : 400,
-                                    }}
-                                  >
-                                    {val > 0 ? formatCount(val) : "–"}
-                                  </td>
-                                );
-                              })}
                               <td
                                 style={{
-                                  padding: "4px 5px",
+                                  padding: "3.5px 5px",
+                                  textAlign: "right",
+                                  color: avgCnt > 0 ? "#475569" : "#94a3b8",
+                                }}
+                              >
+                                {avgCnt > 0 ? avgCnt.toFixed(1) : "–"}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "3.5px 5px",
+                                  textAlign: "right",
+                                  color: peakCnt > 0 ? "#0f172a" : "#94a3b8",
+                                }}
+                              >
+                                {peakCnt > 0
+                                  ? `${formatCount(peakCnt)} (${peakLbl})`
+                                  : "–"}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "3.5px 5px",
                                   textAlign: "right",
                                   fontWeight: 800,
-                                  color: "#047857",
+                                  color: cnt > 0 ? accent : "#94a3b8",
                                 }}
                               >
-                                {formatCount(u.admissions)}
+                                {cnt > 0 ? formatCount(cnt) : "–"}
                               </td>
                             </tr>
-                          ))}
+                          );
+                        })
+                      )}
+                      <tr
+                        style={{
+                          background: "#f1f5f9",
+                          borderTop: `1.5px solid ${accent}`,
+                          fontWeight: 800,
+                        }}
+                      >
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          Σ
+                        </td>
+                        <td
+                          colSpan={isSubView ? 2 : 1}
+                          style={{ padding: "4px 5px", color: "#0f172a" }}
+                        >
+                          ALL {isSubView ? "SUB-SOURCES" : "SOURCES"} (
+                          {(records || []).length})
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          {grandTotal > 0 ? "100.0%" : "0.0%"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          {datesLen} {isMonthWise ? "Mos" : "Days"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: "#334155",
+                          }}
+                        >
+                          {datesLen > 0 && grandTotal > 0
+                            ? (grandTotal / datesLen).toFixed(1)
+                            : "–"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: "#0f172a",
+                          }}
+                        >
+                          {overallPeakVal > 0
+                            ? `${formatCount(overallPeakVal)} (${overallPeakDate})`
+                            : "–"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: accent,
+                          }}
+                        >
+                          {grandTotal > 0 ? formatCount(grandTotal) : "–"}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              );
+            };
 
-                          {isLastRowChunk && (
-                            <tr
-                              style={{
-                                background: "#ecfdf5",
-                                borderTop: "2px solid #059669",
-                                fontWeight: 800,
-                              }}
-                            >
-                              <td
-                                colSpan={3}
-                                style={{
-                                  padding: "5.5px 5px",
-                                  color: "#064e3b",
-                                }}
-                              >
-                                GRAND TOTAL
-                              </td>
-                              {dBlock.map((d) => {
-                                const sumVal = usersList.reduce(
-                                  (s, usr) =>
-                                    s +
-                                    (usr.dailyMap?.[d.key]?.admissions || 0),
-                                  0,
-                                );
-                                return (
-                                  <td
-                                    key={`pdf-usr-tot-${d.key}`}
-                                    style={{
-                                      padding: "5.5px 4px",
-                                      textAlign: "right",
-                                      color: sumVal > 0 ? "#059669" : "#94a3b8",
-                                    }}
-                                  >
-                                    {sumVal > 0 ? formatCount(sumVal) : "–"}
-                                  </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "5.5px 5px",
-                                  textAlign: "right",
-                                  color: "#047857",
-                                }}
-                              >
-                                {formatCount(
-                                  usersList.reduce(
-                                    (s, usr) => s + (usr.admissions || 0),
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>,
-                );
-              });
+            pdfPages.push(
+              <div
+                key="pdf-sources-summary"
+                className="accounts_pdf_page"
+                style={PDF_PAGE_STYLE}
+              >
+                <div>
+                  {renderPdfSectionHeader(
+                    "LEAD SOURCES & SUB-SOURCES — SUMMARY",
+                    "Overall Attribution Summary, Share, Averages & Peak Activity",
+                    "#4f46e5",
+                  )}
+                  {buildPdfSourceSummaryBlock({
+                    title: "LEAD SOURCES SUMMARY",
+                    accent: "#4f46e5",
+                    isSubView: false,
+                    records: parsedData.leadSources || [],
+                    grandTotal: parsedData.totalLeadSourcesCount || 0,
+                    periodTotalsMap: parsedData.leadSourcePeriodTotals || {},
+                  })}
+                  {buildPdfSourceSummaryBlock({
+                    title: "LEAD SUB-SOURCES SUMMARY",
+                    accent: "#059669",
+                    isSubView: true,
+                    records: parsedData.leadSubSources || [],
+                    grandTotal: parsedData.totalLeadSubSourcesCount || 0,
+                    periodTotalsMap: parsedData.leadSubSourcePeriodTotals || {},
+                  })}
+                </div>
+              </div>,
+            );
+
+            appendSourceMatrixPdfPages({
+              sectionKey: "lead-sources-dw",
+              sectionTitle: `LEAD SOURCES — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#4f46e5",
+              blockLabel: "LEAD SOURCES",
+              records: parsedData.leadSources || [],
+              periodTotalsMap: parsedData.leadSourcePeriodTotals || {},
+              dateColWidth: "66px",
+              totalColWidth: "74px",
+              leftCols: [
+                {
+                  key: "name",
+                  label: "Lead Source",
+                  width: "120px",
+                  cellStyle: { fontWeight: 700, color: "#0f172a" },
+                  render: (s) => s.name,
+                },
+                {
+                  key: "share",
+                  label: "Share",
+                  width: "44px",
+                  align: "center",
+                  cellStyle: { color: "#475569" },
+                  render: (s) => `${s.share}%`,
+                },
+              ],
+            });
+
+            appendSourceMatrixPdfPages({
+              sectionKey: "lead-sub-sources-dw",
+              sectionTitle: `LEAD SUB-SOURCES — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#059669",
+              blockLabel: "LEAD SUB-SOURCES",
+              records: parsedData.leadSubSources || [],
+              periodTotalsMap: parsedData.leadSubSourcePeriodTotals || {},
+              dateColWidth: "62px",
+              totalColWidth: "72px",
+              leftCols: [
+                {
+                  key: "name",
+                  label: "Sub-Source",
+                  width: "112px",
+                  cellStyle: { fontWeight: 700, color: "#0f172a" },
+                  render: (sub) => sub.name,
+                },
+                {
+                  key: "parent",
+                  label: "Channel",
+                  width: "56px",
+                  cellStyle: { color: "#475569" },
+                  render: (sub) => sub.parent,
+                },
+                {
+                  key: "share",
+                  label: "Share",
+                  width: "42px",
+                  align: "center",
+                  cellStyle: { color: "#475569" },
+                  render: (sub) => `${sub.share}%`,
+                },
+              ],
             });
 
             const totalPages = pdfPages.length;
@@ -4544,7 +6842,7 @@ export default function AdmissionDetailsReport({
                     <div
                       style={{
                         borderTop: "1px solid #e2e8f0",
-                        paddingTop: 8,
+                        paddingTop: 6,
                         display: "flex",
                         justifyContent: "space-between",
                         fontSize: 9,

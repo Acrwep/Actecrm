@@ -21,6 +21,7 @@ import {
   Table,
   Input,
   Tag,
+  message,
 } from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import {
@@ -36,8 +37,11 @@ import {
   FiChevronRight,
   FiChevronDown,
   FiTable,
+  FiCreditCard,
+  FiLayers,
 } from "react-icons/fi";
 import { FaRupeeSign } from "react-icons/fa";
+import { LuLandmark } from "react-icons/lu";
 import { HiOutlineBuildingOffice2, HiOutlineSparkles } from "react-icons/hi2";
 import { TbTargetArrow } from "react-icons/tb";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
@@ -58,8 +62,7 @@ import {
 } from "../ApiService/action";
 import moment from "moment";
 import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
 import "./styles.css";
 
 const formatINR = (val) => {
@@ -74,14 +77,116 @@ const formatCount = (val) => {
 
 const MATRIX_METRICS = [
   { key: "sale_volume", label: "Sale Volume", color: "#4f46e5" },
-  { key: "collection", label: "Collection", color: "#059669" },
+  { key: "collection", label: "Collection", color: "#c026d3" },
   { key: "pending_payment", label: "Pending Payment", color: "#dc2626" },
   { key: "new_payment", label: "New Payment", color: "#0284c7" },
   { key: "re_payment", label: "Re-Payment", color: "#ea580c" },
-  { key: "total_collection", label: "Total Collection", color: "#7c3aed" },
+  { key: "total_collection", label: "Total Collection", color: "#059669" },
 ];
 
+const PAYMENT_MODE_CONFIG = [
+  { id: 1, key: "cash", name: "Cash", color: "#059669" },
+  { id: 12, key: "card_pos", name: "Card (POS)", color: "#0891b2" },
+  { id: 4, key: "upi", name: "UPI", color: "#0284c7" },
+  { id: 5, key: "razorPay", name: "Razorpay", color: "#4f46e5" },
+  { id: 13, key: "bank", name: "Bank", color: "#7c3aed" },
+];
+
+const SUB_PAYMENT_BANK_CONFIG = [
+  { key: "razorPay_upi", name: "Razorpay UPI", parent: "UPI" },
+  { key: "razorPay", name: "Razorpay", parent: "Razorpay" },
+  { key: "sbi_gpay", name: "SBI GPay", parent: "UPI" },
+  { key: "kotak_blr", name: "Kotak BLR", parent: "Bank" },
+  { key: "cash", name: "Cash", parent: "Cash" },
+  { key: "sbi_blr", name: "SBI BLR", parent: "Bank" },
+  { key: "hdfc", name: "HDFC Bank", parent: "Bank" },
+  { key: "sbi_pos", name: "SBI POS", parent: "POS" },
+  { key: "razorPay_pos", name: "Razorpay POS", parent: "POS" },
+  { key: "bandhan", name: "Bandhan Bank", parent: "Bank" },
+  { key: "sbi", name: "SBI Bank", parent: "Bank" },
+  { key: "bandhan_blr", name: "Bandhan BLR", parent: "Bank" },
+];
+
+const formatFallbackBankLabel = (rawKey) =>
+  String(rawKey || "")
+    .replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
+
+const sortByMetricDesc = (rows, metricKey) =>
+  [...(rows || [])].sort(
+    (a, b) =>
+      (b[metricKey] || 0) - (a[metricKey] || 0) ||
+      (b.sale_volume || 0) - (a.sale_volume || 0),
+  );
+
+const computeMatrixTotals = (rows, dates, metricKey) => {
+  const perDate = {};
+  const perDateAdm = {};
+  let grandTotal = 0;
+  let grandAdm = 0;
+  (dates || []).forEach((d) => {
+    perDate[d.key] = 0;
+    perDateAdm[d.key] = 0;
+  });
+  (rows || []).forEach((item) => {
+    grandTotal += item[metricKey] || 0;
+    grandAdm += item.customer_count || 0;
+    const dMap = item.dailyMap || {};
+    (dates || []).forEach((d) => {
+      const cell = dMap[d.key];
+      const val = cell?.[metricKey] || 0;
+      const adm = cell?.customer_count || 0;
+      if (val) perDate[d.key] += val;
+      if (adm) perDateAdm[d.key] += adm;
+    });
+  });
+  return { perDate, perDateAdm, grandTotal, grandAdm };
+};
+
 const EMPTY_MATRIX_CELL = <span style={{ color: "#cbd5e1" }}>–</span>;
+
+// Groups chronologically ordered period entries into Sunday-to-Saturday calendar weeks (supporting partial start/end weeks).
+const groupDatesSundayToSaturday = (datesList, fallbackChunkSize = 7) => {
+  if (!Array.isArray(datesList) || datesList.length === 0) return [[]];
+  const groups = [];
+  let currentGroup = [];
+  let currentWeekKey = null;
+
+  datesList.forEach((d) => {
+    const rawDate = d?.date || d?.key;
+    const strictM = moment(rawDate, "YYYY-MM-DD", true);
+    const parsed = strictM.isValid() ? strictM : moment(rawDate);
+
+    if (!parsed.isValid()) {
+      if (currentGroup.length >= fallbackChunkSize) {
+        groups.push(currentGroup);
+        currentGroup = [];
+      }
+      currentWeekKey = null;
+      currentGroup.push(d);
+      return;
+    }
+
+    const sundayKey = parsed
+      .clone()
+      .subtract(parsed.day(), "days")
+      .format("YYYY-MM-DD");
+
+    if (currentWeekKey !== null && sundayKey !== currentWeekKey) {
+      groups.push(currentGroup);
+      currentGroup = [];
+    }
+    currentWeekKey = sundayKey;
+    currentGroup.push(d);
+  });
+
+  if (currentGroup.length > 0) {
+    groups.push(currentGroup);
+  }
+  return groups.length > 0 ? groups : [[]];
+};
 
 const matchesRegion = (reg, activeRegionId) => {
   if (!activeRegionId) return true;
@@ -144,6 +249,7 @@ const extractMetricDayData = (
       if (!matchesBranch(br, activeBranchId)) return;
 
       let brUserSum = 0;
+      let brUserCust = 0;
       const filteredUsers = [];
       (br.users || []).forEach((u) => {
         const uId = String(u.user_id || u.view_user_id || "");
@@ -155,10 +261,15 @@ const extractMetricDayData = (
           return;
         }
         const amt = Math.round(Number(u.amount || 0));
+        const uCust =
+          Number(u.customer_count ?? u.admission_count ?? u.admissions ?? 0) ||
+          0;
         brUserSum += amt;
+        brUserCust += uCust;
         filteredUsers.push({
           ...u,
           amountNum: amt,
+          custNum: uCust,
         });
       });
 
@@ -168,7 +279,9 @@ const extractMetricDayData = (
         : brRawTotal > 0
           ? brRawTotal
           : brUserSum;
-      const brCust = Number(br.customer_count || 0);
+      const brCust = hasUserFilter
+        ? brUserCust
+        : Number(br.customer_count || 0) || brUserCust;
 
       regSum += brTotal;
       regCust += brCust;
@@ -271,6 +384,16 @@ function AccountsDetailsSkeleton() {
       >
         <Skeleton active paragraph={{ rows: 8 }} />
       </div>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 24 }}>
+        {[1, 2].map((panel) => (
+          <Col xs={24} lg={12} key={panel}>
+            <div className="presales_panel_card" style={{ padding: 18 }}>
+              <Skeleton active paragraph={{ rows: 5 }} />
+            </div>
+          </Col>
+        ))}
+      </Row>
     </div>
   );
 }
@@ -356,26 +479,17 @@ const getEntityDailyColumns = (
     key: "sale_volume",
     align: "right",
     sorter: (a, b) => a.sale_volume - b.sale_volume,
-    render: (v) => (
-      <span style={{ fontWeight: 700, color: "#4f46e5" }}>{formatINR(v)}</span>
+    render: (v, r) => (
+      <div>
+        <div style={{ fontWeight: 700, color: "#4f46e5" }}>{formatINR(v)}</div>
+        {includeCustomers && r.customer_count > 0 && (
+          <div style={{ fontSize: "10px", color: "#64748b", fontWeight: 500 }}>
+            {formatCount(r.customer_count)} Admissions
+          </div>
+        )}
+      </div>
     ),
   },
-  ...(includeCustomers
-    ? [
-        {
-          title: "Customers",
-          dataIndex: "customer_count",
-          key: "customer_count",
-          align: "center",
-          sorter: (a, b) => a.customer_count - b.customer_count,
-          render: (v) => (
-            <span style={{ fontWeight: 600, color: "#334155" }}>
-              {formatCount(v)}
-            </span>
-          ),
-        },
-      ]
-    : []),
   {
     title: "Collection",
     dataIndex: "collection",
@@ -383,7 +497,7 @@ const getEntityDailyColumns = (
     align: "right",
     sorter: (a, b) => a.collection - b.collection,
     render: (v) => (
-      <span style={{ fontWeight: 600, color: "#059669" }}>{formatINR(v)}</span>
+      <span style={{ fontWeight: 600, color: "#c026d3" }}>{formatINR(v)}</span>
     ),
   },
   {
@@ -426,10 +540,219 @@ const getEntityDailyColumns = (
     align: "right",
     sorter: (a, b) => a.total_collection - b.total_collection,
     render: (v) => (
-      <span style={{ fontWeight: 700, color: "#7c3aed" }}>{formatINR(v)}</span>
+      <span style={{ fontWeight: 700, color: "#059669" }}>{formatINR(v)}</span>
     ),
   },
 ];
+
+function PaymentExpandedPanel({
+  record,
+  dailySummary = [],
+  periodTotals = {},
+  isMonthWise = false,
+  isBankView = false,
+}) {
+  const accentColor = isBankView ? "#059669" : record?.color || "#4f46e5";
+  const channelTotal = Number(record?.amount) || 0;
+
+  const rows = useMemo(
+    () =>
+      (dailySummary || []).map((d) => {
+        const amt = Number(record?.dailyMap?.[d.key]) || 0;
+        const periodTotal = Number(periodTotals?.[d.key]) || 0;
+        const pctOfChannel =
+          channelTotal > 0 ? ((amt / channelTotal) * 100).toFixed(1) : "0.0";
+        const pctOfPeriod =
+          periodTotal > 0 ? ((amt / periodTotal) * 100).toFixed(1) : "0.0";
+        return {
+          key: d.key,
+          displayDate: d.displayDate,
+          weekday: d.weekday,
+          amount: amt,
+          pctOfChannel,
+          periodTotal,
+          pctOfPeriod,
+        };
+      }),
+    [dailySummary, record, periodTotals, channelTotal],
+  );
+
+  const activePeriods = useMemo(
+    () => rows.filter((r) => r.amount > 0).length,
+    [rows],
+  );
+
+  const expandedCols = useMemo(
+    () => [
+      {
+        title: isMonthWise ? "Month" : "Date",
+        dataIndex: "displayDate",
+        key: "displayDate",
+        width: 155,
+        render: (val, r) => (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontWeight: 600, color: "#1e293b" }}>{val}</span>
+            {!isMonthWise && r.weekday && (
+              <span
+                style={{
+                  fontSize: "10px",
+                  color: "#64748b",
+                  background: "#f1f5f9",
+                  padding: "1px 5px",
+                  borderRadius: 4,
+                }}
+              >
+                {r.weekday}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        title: `${record?.name || "Channel"} Amount`,
+        dataIndex: "amount",
+        key: "amount",
+        align: "right",
+        sorter: (a, b) => a.amount - b.amount,
+        render: (val) => (
+          <span
+            style={{
+              fontWeight: 700,
+              color: val > 0 ? accentColor : "#94a3b8",
+            }}
+          >
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "% of Channel Total",
+        dataIndex: "pctOfChannel",
+        key: "pctOfChannel",
+        align: "center",
+        width: 140,
+        render: (val, r) => (
+          <span
+            style={{
+              fontWeight: 600,
+              color: r.amount > 0 ? "#475569" : "#94a3b8",
+            }}
+          >
+            {val}%
+          </span>
+        ),
+      },
+      {
+        title: `All ${isBankView ? "Banks" : "Modes"} (${isMonthWise ? "Month" : "Day"})`,
+        dataIndex: "periodTotal",
+        key: "periodTotal",
+        align: "right",
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#475569" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: isMonthWise ? "Month Share" : "Day Share",
+        dataIndex: "pctOfPeriod",
+        key: "pctOfPeriod",
+        align: "center",
+        width: 120,
+        render: (val, r) => (
+          <Tag
+            style={{
+              margin: 0,
+              fontSize: "11px",
+              fontWeight: 600,
+              borderRadius: 6,
+              color: r.amount > 0 ? accentColor : "#94a3b8",
+              background: r.amount > 0 ? `${accentColor}12` : "#f8fafc",
+              borderColor: r.amount > 0 ? `${accentColor}30` : "#e2e8f0",
+            }}
+          >
+            {val}%
+          </Tag>
+        ),
+      },
+    ],
+    [isMonthWise, isBankView, record?.name, accentColor],
+  );
+
+  return (
+    <div
+      style={{
+        padding: "12px 16px 14px 36px",
+        background: "#f8fafc",
+        borderTop: "1px solid #eef2f6",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 10,
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span
+            style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}
+          >
+            {record?.name}
+          </span>
+          {isBankView && record?.parent && (
+            <Tag
+              style={{
+                margin: 0,
+                fontSize: "10.5px",
+                fontWeight: 600,
+                borderRadius: 5,
+                color: "#475569",
+                background: "#ffffff",
+                borderColor: "#cbd5e1",
+              }}
+            >
+              {record.parent}
+            </Tag>
+          )}
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 600,
+              color: accentColor,
+              background: `${accentColor}14`,
+              padding: "2px 8px",
+              borderRadius: 999,
+            }}
+          >
+            {isMonthWise ? "Month-Wise Activity" : "Date-Wise Activity"} (
+            {activePeriods}/{rows.length} Active)
+          </span>
+        </div>
+        <span style={{ fontSize: "12px", fontWeight: 700, color: "#334155" }}>
+          Total:{" "}
+          <span style={{ color: accentColor }}>{formatINR(channelTotal)}</span>
+        </span>
+      </div>
+
+      <CommonTable
+        className="accounts_details_table"
+        rowKey="key"
+        checkBox="false"
+        sticky={false}
+        size="small"
+        tableLayout="auto"
+        disableLocalPagination={true}
+        columns={expandedCols}
+        dataSource={rows}
+        scroll={{ x: "max-content" }}
+      />
+    </div>
+  );
+}
 
 function BranchExpandedPanel({ branch, isMonthWise = false }) {
   const [innerTab, setInnerTab] = useState("daily");
@@ -548,6 +871,12 @@ function BranchExpandedPanel({ branch, isMonthWise = false }) {
               render: (v) => formatINR(v),
             },
             {
+              title: "Admissions",
+              dataIndex: "customer_count",
+              align: "center",
+              render: (v) => formatCount(v),
+            },
+            {
               title: "Total Collection",
               dataIndex: "total_collection",
               align: "right",
@@ -633,7 +962,7 @@ function CounsellorExpandedPanel({ counsellor, isMonthWise = false }) {
         sticky={false}
         tableLayout="auto"
         dataSource={dailyData}
-        columns={getEntityDailyColumns(false, isMonthWise)}
+        columns={getEntityDailyColumns(true, isMonthWise)}
         pagination={{
           pageSize: 10,
           showSizeChanger: true,
@@ -710,8 +1039,8 @@ const MatrixHoverTooltip = forwardRef(function MatrixHoverTooltip(_, ref) {
     {
       label: "Collection",
       value: formatINR(cell?.collection),
-      dot: "#10b981",
-      color: "#059669",
+      dot: "#d946ef",
+      color: "#c026d3",
     },
     {
       label: "Pending",
@@ -801,7 +1130,7 @@ const MatrixHoverTooltip = forwardRef(function MatrixHoverTooltip(_, ref) {
               </span>
             </div>
 
-            {entityType === "branch" && (
+            {(entityType === "branch" || cell?.customer_count > 0) && (
               <span
                 style={{
                   fontSize: "10px",
@@ -814,7 +1143,7 @@ const MatrixHoverTooltip = forwardRef(function MatrixHoverTooltip(_, ref) {
                   flexShrink: 0,
                 }}
               >
-                {formatCount(cell?.customer_count)} Cust
+                {formatCount(cell?.customer_count)} Adm
               </span>
             )}
           </div>
@@ -958,19 +1287,19 @@ const MatrixHoverTooltip = forwardRef(function MatrixHoverTooltip(_, ref) {
         {/* Footer */}
         <div
           style={{
-            background: "#f5f3ff",
-            borderTop: "1px solid #ede9fe",
+            background: "#ecfdf5",
+            borderTop: "1px solid #d1fae5",
             padding: "7px 12px",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
           }}
         >
-          <span style={{ fontSize: "11px", fontWeight: 700, color: "#5b21b6" }}>
+          <span style={{ fontSize: "11px", fontWeight: 700, color: "#047857" }}>
             Total Collection
           </span>
           <span
-            style={{ fontSize: "12.5px", fontWeight: 800, color: "#7c3aed" }}
+            style={{ fontSize: "12.5px", fontWeight: 800, color: "#059669" }}
           >
             {formatINR(cell?.total_collection)}
           </span>
@@ -991,9 +1320,9 @@ const MatrixHoverTooltip = forwardRef(function MatrixHoverTooltip(_, ref) {
               }
             : {
                 bottom: -5,
-                borderRight: "1px solid #ede9fe",
-                borderBottom: "1px solid #ede9fe",
-                background: "#f5f3ff",
+                borderRight: "1px solid #d1fae5",
+                borderBottom: "1px solid #d1fae5",
+                background: "#ecfdf5",
               }),
           width: 10,
           height: 10,
@@ -1071,6 +1400,8 @@ export default function AccountsDetailsReport({
   const [uiCounsellorViewMode, setUiCounsellorViewMode] = useState("grouped");
   const [matrixMetric, setMatrixMetric] = useState("sale_volume");
   const [uiMatrixMetric, setUiMatrixMetric] = useState("sale_volume");
+  const [paymentBreakdownTab, setPaymentBreakdownTab] = useState("modes"); // "modes" | "banks"
+  const [paymentViewMode, setPaymentViewMode] = useState("datewise"); // "datewise" | "grouped"
 
   const handleSubTabChange = useCallback(
     (nextTab) => {
@@ -1120,6 +1451,8 @@ export default function AccountsDetailsReport({
       if (nextMetric === uiMatrixMetric && nextMetric === matrixMetric) return;
       matrixTooltipRef.current?.hide();
       setUiMatrixMetric(nextMetric);
+      setBranchPagination((p) => (p.page === 1 ? p : { ...p, page: 1 }));
+      setCounsellorPagination((p) => (p.page === 1 ? p : { ...p, page: 1 }));
       startViewTransition(() => {
         setMatrixMetric(nextMetric);
       });
@@ -1415,6 +1748,8 @@ export default function AccountsDetailsReport({
     let grandRejected = 0;
     let grandAdmissionTotal = 0;
     let grandCustomerCount = 0;
+    const grandPaymentsTotals = {};
+    const grandSubBanksTotals = {};
 
     (rawDateWiseReports || []).forEach((day, dayIdx) => {
       const svData = extractMetricDayData(
@@ -1511,6 +1846,7 @@ export default function AccountsDetailsReport({
                 branch_id: br.branch_id,
                 branch_name: br.branch_name,
                 sale_volume: 0,
+                customer_count: 0,
                 total_collection: 0,
                 pending_payment: 0,
                 usersMap: {},
@@ -1518,6 +1854,10 @@ export default function AccountsDetailsReport({
             }
             dayRegionMap[rKey].branchesMap[bKey][metricProp] +=
               br.computedTotal;
+            if (metricProp === "sale_volume") {
+              dayRegionMap[rKey].branchesMap[bKey].customer_count +=
+                br.computedCust || 0;
+            }
 
             (br.users || []).forEach((u) => {
               const uKey = String(u.user_id || u.view_user_id || u.user_name);
@@ -1527,12 +1867,18 @@ export default function AccountsDetailsReport({
                   view_user_id: u.view_user_id || u.user_id,
                   user_name: u.user_name,
                   sale_volume: 0,
+                  customer_count: 0,
                   total_collection: 0,
                   pending_payment: 0,
                 };
               }
               dayRegionMap[rKey].branchesMap[bKey].usersMap[uKey][metricProp] +=
                 u.amountNum;
+              if (metricProp === "sale_volume") {
+                dayRegionMap[rKey].branchesMap[bKey].usersMap[
+                  uKey
+                ].customer_count += u.custNum || 0;
+              }
             });
           });
         });
@@ -1554,6 +1900,22 @@ export default function AccountsDetailsReport({
           ),
         })),
       }));
+
+      const dayPaymentsRaw =
+        day?.payments && typeof day.payments === "object" ? day.payments : {};
+      const daySubBanksRaw =
+        day?.subPaymentBanks && typeof day.subPaymentBanks === "object"
+          ? day.subPaymentBanks
+          : {};
+
+      Object.entries(dayPaymentsRaw).forEach(([pKey, pVal]) => {
+        grandPaymentsTotals[pKey] =
+          (grandPaymentsTotals[pKey] || 0) + (Number(pVal) || 0);
+      });
+      Object.entries(daySubBanksRaw).forEach(([bKey, bVal]) => {
+        grandSubBanksTotals[bKey] =
+          (grandSubBanksTotals[bKey] || 0) + (Number(bVal) || 0);
+      });
 
       const periodMeta = getReportPeriodMeta(day, dayIdx);
       dailySummary.push({
@@ -1577,6 +1939,8 @@ export default function AccountsDetailsReport({
         need_to_verify: needToVerify,
         rejected,
         admission_total: admissionTotal,
+        payments: dayPaymentsRaw,
+        subPaymentBanks: daySubBanksRaw,
         regions: dayRegions,
       });
 
@@ -1672,6 +2036,7 @@ export default function AccountsDetailsReport({
                   region_id: regId,
                   region_name: regName,
                   sale_volume: 0,
+                  customer_count: 0,
                   collection: 0,
                   pending_payment: 0,
                   new_payment: 0,
@@ -1681,6 +2046,9 @@ export default function AccountsDetailsReport({
                 };
               }
               usersMap[uId][key] += u.amountNum;
+              if (key === "sale_volume") {
+                usersMap[uId].customer_count += u.custNum || 0;
+              }
 
               if (!usersMap[uId].dailyMap[dayKeyStr]) {
                 usersMap[uId].dailyMap[dayKeyStr] = {
@@ -1697,6 +2065,7 @@ export default function AccountsDetailsReport({
                   branch_name: brName,
                   region_name: regName,
                   sale_volume: 0,
+                  customer_count: 0,
                   collection: 0,
                   pending_payment: 0,
                   new_payment: 0,
@@ -1705,6 +2074,10 @@ export default function AccountsDetailsReport({
                 };
               }
               usersMap[uId].dailyMap[dayKeyStr][key] += u.amountNum;
+              if (key === "sale_volume") {
+                usersMap[uId].dailyMap[dayKeyStr].customer_count +=
+                  u.custNum || 0;
+              }
 
               if (!branchesMap[brId].usersMap[uId]) {
                 branchesMap[brId].usersMap[uId] = {
@@ -1712,6 +2085,7 @@ export default function AccountsDetailsReport({
                   view_user_id: viewId,
                   user_name: uName,
                   sale_volume: 0,
+                  customer_count: 0,
                   collection: 0,
                   pending_payment: 0,
                   new_payment: 0,
@@ -1720,6 +2094,10 @@ export default function AccountsDetailsReport({
                 };
               }
               branchesMap[brId].usersMap[uId][key] += u.amountNum;
+              if (key === "sale_volume") {
+                branchesMap[brId].usersMap[uId].customer_count +=
+                  u.custNum || 0;
+              }
             });
           });
         });
@@ -1731,8 +2109,8 @@ export default function AccountsDetailsReport({
         ...b,
         users: Object.values(b.usersMap).sort(
           (a, c) =>
-            (c.sale_volume || c.total_collection) -
-            (a.sale_volume || a.total_collection),
+            (c.total_collection || 0) - (a.total_collection || 0) ||
+            (c.sale_volume || 0) - (a.sale_volume || 0),
         ),
         dailyHistory: Object.values(b.dailyMap).sort((a, c) =>
           String(a.date || "").localeCompare(String(c.date || "")),
@@ -1740,8 +2118,8 @@ export default function AccountsDetailsReport({
       }))
       .sort(
         (a, b) =>
-          (b.sale_volume || b.total_collection) -
-          (a.sale_volume || a.total_collection),
+          (b.total_collection || 0) - (a.total_collection || 0) ||
+          (b.sale_volume || 0) - (a.sale_volume || 0),
       );
 
     const allUsers = Object.values(usersMap)
@@ -1753,8 +2131,8 @@ export default function AccountsDetailsReport({
       }))
       .sort(
         (a, b) =>
-          (b.sale_volume || b.total_collection) -
-          (a.sale_volume || a.total_collection),
+          (b.total_collection || 0) - (a.total_collection || 0) ||
+          (b.sale_volume || 0) - (a.sale_volume || 0),
       );
 
     const branchDailyRows = allBranches
@@ -1822,6 +2200,87 @@ export default function AccountsDetailsReport({
       re_pay_pct: rePayPct,
     };
 
+    const rawModes = PAYMENT_MODE_CONFIG.map((cfg) => {
+      const dailyMap = {};
+      dailySummary.forEach((d) => {
+        dailyMap[d.key] = Math.round(Number(d.payments?.[cfg.key]) || 0);
+      });
+      return {
+        ...cfg,
+        amount: Math.round(Number(grandPaymentsTotals[cfg.key]) || 0),
+        dailyMap,
+      };
+    });
+    const totalPaymentModesAmount = rawModes.reduce(
+      (sum, m) => sum + m.amount,
+      0,
+    );
+    const paymentModes = rawModes
+      .map((item) => ({
+        ...item,
+        share:
+          totalPaymentModesAmount > 0
+            ? Number(((item.amount / totalPaymentModesAmount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+    const activePaymentModesCount = paymentModes.filter(
+      (m) => m.amount > 0,
+    ).length;
+
+    const knownSubBankKeys = new Set(SUB_PAYMENT_BANK_CONFIG.map((b) => b.key));
+    const extraSubBanks = Object.keys(grandSubBanksTotals)
+      .filter((k) => !knownSubBankKeys.has(k))
+      .map((k) => ({
+        key: k,
+        name: formatFallbackBankLabel(k),
+        parent: "Bank",
+      }));
+    const rawSubBanks = [...SUB_PAYMENT_BANK_CONFIG, ...extraSubBanks].map(
+      (cfg) => {
+        const dailyMap = {};
+        dailySummary.forEach((d) => {
+          dailyMap[d.key] = Math.round(
+            Number(d.subPaymentBanks?.[cfg.key]) || 0,
+          );
+        });
+        return {
+          ...cfg,
+          amount: Math.round(Number(grandSubBanksTotals[cfg.key]) || 0),
+          dailyMap,
+        };
+      },
+    );
+    const totalSubBanksAmount = rawSubBanks.reduce(
+      (sum, b) => sum + b.amount,
+      0,
+    );
+    const subPaymentBanks = rawSubBanks
+      .map((item) => ({
+        ...item,
+        share:
+          totalSubBanksAmount > 0
+            ? Number(((item.amount / totalSubBanksAmount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+    const activeSubBanksCount = subPaymentBanks.filter(
+      (b) => b.amount > 0,
+    ).length;
+
+    const buildPeriodTotalsMap = (items) => {
+      const map = {};
+      dailySummary.forEach((d) => {
+        map[d.key] = items.reduce(
+          (sum, item) => sum + (item.dailyMap?.[d.key] || 0),
+          0,
+        );
+      });
+      return map;
+    };
+    const paymentModePeriodTotals = buildPeriodTotalsMap(paymentModes);
+    const paymentBankPeriodTotals = buildPeriodTotalsMap(subPaymentBanks);
+
     return {
       dailySummary,
       allBranches,
@@ -1829,6 +2288,14 @@ export default function AccountsDetailsReport({
       branchDailyRows,
       counsellorDailyRows,
       totals,
+      paymentModes,
+      subPaymentBanks,
+      totalPaymentModesAmount,
+      totalSubBanksAmount,
+      activePaymentModesCount,
+      activeSubBanksCount,
+      paymentModePeriodTotals,
+      paymentBankPeriodTotals,
     };
   }, [rawDateWiseReports, selectedRegionId, selectedBranchId, selectedUserId]);
 
@@ -1913,6 +2380,7 @@ export default function AccountsDetailsReport({
     return (filteredCounsellors || []).reduce(
       (acc, u) => {
         acc.sale_volume += u.sale_volume || 0;
+        acc.customer_count += u.customer_count || 0;
         acc.collection += u.collection || 0;
         acc.pending_payment += u.pending_payment || 0;
         acc.new_payment += u.new_payment || 0;
@@ -1922,6 +2390,7 @@ export default function AccountsDetailsReport({
       },
       {
         sale_volume: 0,
+        customer_count: 0,
         collection: 0,
         pending_payment: 0,
         new_payment: 0,
@@ -1931,39 +2400,35 @@ export default function AccountsDetailsReport({
     );
   }, [filteredCounsellors]);
 
-  const branchMatrixTotals = useMemo(() => {
-    const perDate = {};
-    let grandTotal = 0;
-    (matrixDatesForBranches || []).forEach((d) => {
-      perDate[d.key] = 0;
-    });
-    (filteredBranches || []).forEach((b) => {
-      grandTotal += b[matrixMetric] || 0;
-      const dMap = b.dailyMap || {};
-      (matrixDatesForBranches || []).forEach((d) => {
-        const val = dMap[d.key]?.[matrixMetric] || 0;
-        if (val) perDate[d.key] += val;
-      });
-    });
-    return { perDate, grandTotal };
-  }, [filteredBranches, matrixDatesForBranches, matrixMetric]);
+  const sortedMatrixBranches = useMemo(
+    () => sortByMetricDesc(filteredBranches, matrixMetric),
+    [filteredBranches, matrixMetric],
+  );
 
-  const counsellorMatrixTotals = useMemo(() => {
-    const perDate = {};
-    let grandTotal = 0;
-    (matrixDatesForCounsellors || []).forEach((d) => {
-      perDate[d.key] = 0;
-    });
-    (filteredCounsellors || []).forEach((u) => {
-      grandTotal += u[matrixMetric] || 0;
-      const dMap = u.dailyMap || {};
-      (matrixDatesForCounsellors || []).forEach((d) => {
-        const val = dMap[d.key]?.[matrixMetric] || 0;
-        if (val) perDate[d.key] += val;
-      });
-    });
-    return { perDate, grandTotal };
-  }, [filteredCounsellors, matrixDatesForCounsellors, matrixMetric]);
+  const sortedMatrixCounsellors = useMemo(
+    () => sortByMetricDesc(filteredCounsellors, matrixMetric),
+    [filteredCounsellors, matrixMetric],
+  );
+
+  const branchMatrixTotals = useMemo(
+    () =>
+      computeMatrixTotals(
+        sortedMatrixBranches,
+        matrixDatesForBranches,
+        matrixMetric,
+      ),
+    [sortedMatrixBranches, matrixDatesForBranches, matrixMetric],
+  );
+
+  const counsellorMatrixTotals = useMemo(
+    () =>
+      computeMatrixTotals(
+        sortedMatrixCounsellors,
+        matrixDatesForCounsellors,
+        matrixMetric,
+      ),
+    [sortedMatrixCounsellors, matrixDatesForCounsellors, matrixMetric],
+  );
 
   // ---------------------------------------------------------------------------
   // Exports (PDF + CSV/Excel)
@@ -1978,7 +2443,7 @@ export default function AccountsDetailsReport({
           ? { Month: d.displayDate, Cycle: d.weekday }
           : { Date: d.date, Day: d.weekday }),
         "Sale Volume": d.sale_volume,
-        Customers: d.customer_count,
+        Admissions: d.customer_count,
         "Course Fees": d.course_fees,
         "GST Amount": d.gst_amount,
         Collection: d.collection,
@@ -1986,6 +2451,11 @@ export default function AccountsDetailsReport({
         "New Payment": d.new_payment,
         "Re-Payment": d.re_payment,
         "Total Collection": d.total_collection,
+        Cash: Math.round(Number(d.payments?.cash) || 0),
+        "Card (POS)": Math.round(Number(d.payments?.card_pos) || 0),
+        UPI: Math.round(Number(d.payments?.upi) || 0),
+        Razorpay: Math.round(Number(d.payments?.razorPay) || 0),
+        Bank: Math.round(Number(d.payments?.bank) || 0),
         Verified: d.verified,
         "Need to Verify": d.need_to_verify,
         Rejected: d.rejected,
@@ -2001,7 +2471,7 @@ export default function AccountsDetailsReport({
         Branch: b.name,
         Region: b.region_name,
         "Sale Volume": b.sale_volume,
-        Customers: b.customer_count,
+        Admissions: b.customer_count,
         Collection: b.collection,
         "Pending Payment": b.pending_payment,
         "New Payment": b.new_payment,
@@ -2021,6 +2491,7 @@ export default function AccountsDetailsReport({
         Branch: u.branch_name,
         Region: u.region_name,
         "Sale Volume": u.sale_volume,
+        Admissions: u.customer_count || 0,
         Collection: u.collection,
         "Pending Payment": u.pending_payment,
         "New Payment": u.new_payment,
@@ -2033,24 +2504,30 @@ export default function AccountsDetailsReport({
         "User Ledger",
       );
 
-      const exportMetricLabel =
-        MATRIX_METRICS.find((m) => m.key === matrixMetric)?.label ||
-        "Sale Volume";
+      const exportMatrixMetrics = [
+        MATRIX_METRICS[0],
+        { key: "customer_count", label: "Admissions" },
+        ...MATRIX_METRICS.slice(1),
+      ];
 
-      const branchHorizontalRows = filteredBranches.map((b, idx) => {
-        const rowObj = {
-          "S.No": idx + 1,
-          Branch: b.name,
-          Region: b.region_name,
-          [`Total (${exportMetricLabel})`]: b[matrixMetric] || 0,
-        };
-        matrixDatesForBranches.forEach((d) => {
-          const colLabel =
-            d.excelCol ||
-            (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
-          rowObj[colLabel] = b.dailyMap?.[d.key]?.[matrixMetric] || 0;
+      const branchHorizontalRows = [];
+      filteredBranches.forEach((b, idx) => {
+        exportMatrixMetrics.forEach((m) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            Branch: b.name,
+            Region: b.region_name,
+            Metric: m.label,
+            Total: b[m.key] || 0,
+          };
+          matrixDatesForBranches.forEach((d) => {
+            const colLabel =
+              d.excelCol ||
+              (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
+            rowObj[colLabel] = b.dailyMap?.[d.key]?.[m.key] || 0;
+          });
+          branchHorizontalRows.push(rowObj);
         });
-        return rowObj;
       });
       XLSX.utils.book_append_sheet(
         wb,
@@ -2058,27 +2535,78 @@ export default function AccountsDetailsReport({
         isMonthWise ? "Branch Month-Wise" : "Branch Date-Wise",
       );
 
-      const userHorizontalRows = filteredCounsellors.map((u, idx) => {
-        const rowObj = {
-          "S.No": idx + 1,
-          "User ID": u.view_user_id,
-          Name: u.user_name,
-          Branch: u.branch_name,
-          Region: u.region_name,
-          [`Total (${exportMetricLabel})`]: u[matrixMetric] || 0,
-        };
-        matrixDatesForCounsellors.forEach((d) => {
-          const colLabel =
-            d.excelCol ||
-            (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
-          rowObj[colLabel] = u.dailyMap?.[d.key]?.[matrixMetric] || 0;
+      const userHorizontalRows = [];
+      filteredCounsellors.forEach((u, idx) => {
+        exportMatrixMetrics.forEach((m) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            "User ID": u.view_user_id,
+            Name: u.user_name,
+            Branch: u.branch_name,
+            Region: u.region_name,
+            Metric: m.label,
+            Total: u[m.key] || 0,
+          };
+          matrixDatesForCounsellors.forEach((d) => {
+            const colLabel =
+              d.excelCol ||
+              (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
+            rowObj[colLabel] = u.dailyMap?.[d.key]?.[m.key] || 0;
+          });
+          userHorizontalRows.push(rowObj);
         });
-        return rowObj;
       });
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(userHorizontalRows),
         isMonthWise ? "User Month-Wise" : "User Date-Wise",
+      );
+
+      const paymentModeSheetRows = (parsedData.paymentModes || []).map(
+        (m, idx) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            "Payment Mode": m.name,
+            "Share (%)": `${m.share}%`,
+            "Total (₹)": m.amount,
+          };
+          (parsedData.dailySummary || []).forEach((d) => {
+            const colLabel =
+              d.excelCol ||
+              (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
+            rowObj[colLabel] = m.dailyMap?.[d.key] || 0;
+          });
+          return rowObj;
+        },
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(paymentModeSheetRows),
+        isMonthWise ? "Payment Modes Month-Wise" : "Payment Modes Date-Wise",
+      );
+
+      const paymentBankSheetRows = (parsedData.subPaymentBanks || []).map(
+        (b, idx) => {
+          const rowObj = {
+            "S.No": idx + 1,
+            "Bank / Sub-Channel": b.name,
+            Mode: b.parent,
+            "Share (%)": `${b.share}%`,
+            "Total (₹)": b.amount,
+          };
+          (parsedData.dailySummary || []).forEach((d) => {
+            const colLabel =
+              d.excelCol ||
+              (d.date ? moment(d.date).format("DD-MMM-YY") : d.displayDate);
+            rowObj[colLabel] = b.dailyMap?.[d.key] || 0;
+          });
+          return rowObj;
+        },
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(paymentBankSheetRows),
+        isMonthWise ? "Payment Banks Month-Wise" : "Payment Banks Date-Wise",
       );
 
       const sStr = selectedDates?.[0]
@@ -2103,56 +2631,16 @@ export default function AccountsDetailsReport({
       CommonMessage("warning", "Please wait for data to finish loading");
       return;
     }
+    const toastKey = "accounts-pdf-export";
     try {
       setIsExporting(true);
-      CommonMessage("info", "Generating Accounts Detailed PDF...");
-      await new Promise((r) => setTimeout(r, 120));
-      if (document.fonts) await document.fonts.ready;
-
-      const rootEl = pdfTemplateRef.current;
-      if (!rootEl) return;
-      const pages = rootEl.querySelectorAll(".accounts_pdf_page");
-      if (!pages.length) return;
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "pt",
-        format: "a4",
-        compress: true,
+      message.loading({
+        content: "Preparing Accounts Detailed PDF...",
+        key: toastKey,
+        duration: 0,
       });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = pdf.internal.pageSize.getHeight();
-
-      for (let i = 0; i < pages.length; i++) {
-        const pageEl = pages[i];
-        const canvas = await html2canvas(pageEl, {
-          scale: 1.5,
-          useCORS: false,
-          logging: false,
-          backgroundColor: "#ffffff",
-          windowWidth: 840,
-          removeContainer: true,
-          ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            if (el.classList.contains("accounts_pdf_page") && el !== pageEl) {
-              return true;
-            }
-            if (el.classList.contains("accounts_details_ledger_card")) {
-              return true;
-            }
-            if (
-              el.classList.contains("ant-layout-sider") ||
-              el.classList.contains("ant-layout-header")
-            ) {
-              return true;
-            }
-            return false;
-          },
-        });
-        const imgData = canvas.toDataURL("image/jpeg", 0.85);
-        if (i > 0) pdf.addPage("a4", "portrait");
-        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
-      }
+      await new Promise((r) => setTimeout(r, 80));
+      if (document.fonts) await document.fonts.ready;
 
       const sStr = selectedDates?.[0]
         ? moment(selectedDates[0]).format("DD-MMM-YYYY")
@@ -2160,9 +2648,24 @@ export default function AccountsDetailsReport({
       const eStr = selectedDates?.[1]
         ? moment(selectedDates[1]).format("DD-MMM-YYYY")
         : "End";
-      pdf.save(`Accounts Detailed Report ${sStr} to ${eStr}.pdf`);
+
+      await exportReportPagesToPdf({
+        rootEl: pdfTemplateRef.current,
+        filename: `Accounts Detailed Report ${sStr} to ${eStr}.pdf`,
+        onProgress: (curr, total) => {
+          if (curr === 1 || curr === total || curr % 5 === 0) {
+            message.loading({
+              content: `Preparing Accounts Detailed PDF (${curr}/${total})...`,
+              key: toastKey,
+              duration: 0,
+            });
+          }
+        },
+      });
+      message.destroy(toastKey);
       CommonMessage("success", "PDF downloaded successfully!");
     } catch (err) {
+      message.destroy(toastKey);
       console.error("PDF export error:", err);
       CommonMessage("error", "Failed to generate PDF");
     } finally {
@@ -2321,7 +2824,7 @@ export default function AccountsDetailsReport({
         align: "right",
         sorter: (a, b) => a.collection - b.collection,
         render: (val) => (
-          <span style={{ fontWeight: 600, color: "#059669" }}>
+          <span style={{ fontWeight: 600, color: "#c026d3" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2378,7 +2881,7 @@ export default function AccountsDetailsReport({
         align: "right",
         sorter: (a, b) => a.total_collection - b.total_collection,
         render: (val) => (
-          <span style={{ fontWeight: 700, color: "#7c3aed" }}>
+          <span style={{ fontWeight: 700, color: "#059669" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2457,26 +2960,20 @@ export default function AccountsDetailsReport({
         title: "Sale Volume",
         dataIndex: "sale_volume",
         key: "sale_volume",
-        width: 120,
+        width: 130,
         align: "right",
         sorter: (a, b) => a.sale_volume - b.sale_volume,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#4f46e5" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Customers",
-        dataIndex: "customer_count",
-        key: "customer_count",
-        width: 120,
-        align: "center",
-        sorter: (a, b) => a.customer_count - b.customer_count,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#334155" }}>
-            {formatCount(val)}
-          </span>
+        render: (val, r) => (
+          <div>
+            <div style={{ fontWeight: 600, color: "#4f46e5" }}>
+              {formatINR(val)}
+            </div>
+            {r.customer_count > 0 && (
+              <div style={{ fontSize: "10.5px", color: "#64748b" }}>
+                {formatCount(r.customer_count)} Admissions
+              </div>
+            )}
+          </div>
         ),
       },
       {
@@ -2487,7 +2984,7 @@ export default function AccountsDetailsReport({
         align: "right",
         sorter: (a, b) => a.collection - b.collection,
         render: (val) => (
-          <span style={{ fontWeight: 600, color: "#059669" }}>
+          <span style={{ fontWeight: 600, color: "#c026d3" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2545,7 +3042,7 @@ export default function AccountsDetailsReport({
         fixed: "right",
         sorter: (a, b) => a.total_collection - b.total_collection,
         render: (val) => (
-          <span style={{ fontWeight: 600, color: "#7c3aed" }}>
+          <span style={{ fontWeight: 600, color: "#059669" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2613,10 +3110,17 @@ export default function AccountsDetailsReport({
         width: 135,
         align: "right",
         sorter: (a, b) => a.sale_volume - b.sale_volume,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#4f46e5" }}>
-            {formatINR(val)}
-          </span>
+        render: (val, r) => (
+          <div>
+            <div style={{ fontWeight: 600, color: "#4f46e5" }}>
+              {formatINR(val)}
+            </div>
+            {r.customer_count > 0 && (
+              <div style={{ fontSize: "10.5px", color: "#64748b" }}>
+                {formatCount(r.customer_count)} Admissions
+              </div>
+            )}
+          </div>
         ),
       },
       {
@@ -2627,7 +3131,7 @@ export default function AccountsDetailsReport({
         align: "right",
         sorter: (a, b) => a.collection - b.collection,
         render: (val) => (
-          <span style={{ fontWeight: 600, color: "#059669" }}>
+          <span style={{ fontWeight: 600, color: "#c026d3" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2685,7 +3189,7 @@ export default function AccountsDetailsReport({
         fixed: "right",
         sorter: (a, b) => a.total_collection - b.total_collection,
         render: (val) => (
-          <span style={{ fontWeight: 600, color: "#7c3aed" }}>
+          <span style={{ fontWeight: 600, color: "#059669" }}>
             {formatINR(val)}
           </span>
         ),
@@ -2865,13 +3369,11 @@ export default function AccountsDetailsReport({
               <div style={{ fontWeight: 700, color: activeMetricConfig.color }}>
                 {formatINR(val)}
               </div>
-              {entityType === "branch" &&
-                matrixMetric === "sale_volume" &&
-                cell?.customer_count > 0 && (
-                  <div style={{ fontSize: "10px", color: "#64748b" }}>
-                    {cell.customer_count} cust
-                  </div>
-                )}
+              {matrixMetric === "sale_volume" && cell?.customer_count > 0 && (
+                <div style={{ fontSize: "10px", color: "#64748b" }}>
+                  {cell.customer_count} Admissions
+                </div>
+              )}
             </div>
           );
         },
@@ -2885,9 +3387,22 @@ export default function AccountsDetailsReport({
         fixed: "right",
         sorter: (a, b) => (a[matrixMetric] || 0) - (b[matrixMetric] || 0),
         render: (_, record) => (
-          <span style={{ fontWeight: 800, color: activeMetricConfig.color }}>
-            {formatINR(record[matrixMetric] || 0)}
-          </span>
+          <div>
+            <div style={{ fontWeight: 800, color: activeMetricConfig.color }}>
+              {formatINR(record[matrixMetric] || 0)}
+            </div>
+            {matrixMetric === "sale_volume" && record.customer_count > 0 && (
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "#64748b",
+                  fontWeight: 500,
+                }}
+              >
+                {formatCount(record.customer_count)} Admissions
+              </div>
+            )}
+          </div>
         ),
       };
 
@@ -3226,13 +3741,13 @@ export default function AccountsDetailsReport({
                 <div className="presales_card_bottom">
                   <span className="presales_badge presales_avg_badge">
                     <HiOutlineSparkles size={12} />
-                    <span className="presales_avg_label">Avg/Cust:</span>
+                    <span className="presales_avg_label">Avg/Adm:</span>
                     <strong className="presales_avg_val">
                       {formatINR(parsedData.totals.avg_ticket)}
                     </strong>
                   </span>
                   <span className="presales_stat_subtext">
-                    {formatCount(parsedData.totals.customer_count)} customers
+                    {formatCount(parsedData.totals.customer_count)} admissions
                   </span>
                 </div>
               </div>
@@ -3246,14 +3761,14 @@ export default function AccountsDetailsReport({
                     <p className="presales_stat_label">Collection</p>
                     <h3
                       className="presales_stat_value"
-                      style={{ color: "#059669", marginTop: 2 }}
+                      style={{ color: "#c026d3", marginTop: 2 }}
                     >
                       {formatINR(parsedData.totals.collection)}
                     </h3>
                   </div>
                   <div
                     className="presales_stat_icon_wrapper"
-                    style={{ background: "#ecfdf5", color: "#059669" }}
+                    style={{ background: "#fdf4ff", color: "#c026d3" }}
                   >
                     <FaRupeeSign size={18} />
                   </div>
@@ -3262,9 +3777,9 @@ export default function AccountsDetailsReport({
                   <span
                     className="presales_badge"
                     style={{
-                      background: "#ecfdf5",
-                      color: "#047857",
-                      border: "1px solid #a7f3d0",
+                      background: "#fdf4ff",
+                      color: "#c026d3",
+                      border: "1px solid #f5d0fe",
                     }}
                   >
                     {parsedData.totals.settled_collection_ratio}% of Sale Vol
@@ -3316,14 +3831,14 @@ export default function AccountsDetailsReport({
                     <p className="presales_stat_label">Total Collection</p>
                     <h3
                       className="presales_stat_value"
-                      style={{ color: "#7c3aed", marginTop: 2 }}
+                      style={{ color: "#059669", marginTop: 2 }}
                     >
                       {formatINR(parsedData.totals.total_collection)}
                     </h3>
                   </div>
                   <div
                     className="presales_stat_icon_wrapper"
-                    style={{ background: "#f5f3ff", color: "#7c3aed" }}
+                    style={{ background: "#ecfdf5", color: "#059669" }}
                   >
                     <TbTargetArrow size={19} />
                   </div>
@@ -3332,9 +3847,9 @@ export default function AccountsDetailsReport({
                   <span
                     className="presales_badge"
                     style={{
-                      background: "#f5f3ff",
-                      color: "#6d28d9",
-                      border: "1px solid #ddd6fe",
+                      background: "#ecfdf5",
+                      color: "#047857",
+                      border: "1px solid #a7f3d0",
                     }}
                   >
                     {isMonthWise ? "Monthly Avg" : "Daily Avg"}:{" "}
@@ -3706,7 +4221,7 @@ export default function AccountsDetailsReport({
                             </span>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={3} align="right">
-                            <span style={{ color: "#059669" }}>
+                            <span style={{ color: "#c026d3" }}>
                               {formatINR(parsedData.totals.collection)}
                             </span>
                           </Table.Summary.Cell>
@@ -3726,7 +4241,7 @@ export default function AccountsDetailsReport({
                             </span>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={7} align="right">
-                            <span style={{ color: "#7c3aed" }}>
+                            <span style={{ color: "#059669" }}>
                               {formatINR(parsedData.totals.total_collection)}
                             </span>
                           </Table.Summary.Cell>
@@ -3840,7 +4355,7 @@ export default function AccountsDetailsReport({
                                       <span
                                         style={{
                                           fontSize: 13,
-                                          color: "#7c3aed",
+                                          color: "#059669",
                                           fontWeight: 700,
                                         }}
                                       >
@@ -3863,10 +4378,25 @@ export default function AccountsDetailsReport({
                                           fontWeight: 600,
                                         }}
                                       >
-                                        <span>{br.branch_name}</span>
+                                        <span>
+                                          {br.branch_name}
+                                          {br.customer_count > 0 && (
+                                            <span
+                                              style={{
+                                                fontSize: "10.5px",
+                                                color: "#64748b",
+                                                fontWeight: 500,
+                                                marginLeft: 5,
+                                              }}
+                                            >
+                                              ({formatCount(br.customer_count)}{" "}
+                                              Admissions)
+                                            </span>
+                                          )}
+                                        </span>
                                         <span>
                                           {formatINR(br.sale_volume)} /{" "}
-                                          <span style={{ color: "#7c3aed" }}>
+                                          <span style={{ color: "#059669" }}>
                                             {formatINR(br.total_collection)}
                                           </span>
                                         </span>
@@ -3891,6 +4421,21 @@ export default function AccountsDetailsReport({
                                             >
                                               <span>
                                                 {u.view_user_id} - {u.user_name}
+                                                {u.customer_count > 0 && (
+                                                  <span
+                                                    style={{
+                                                      color: "#4f46e5",
+                                                      fontWeight: 600,
+                                                      marginLeft: 5,
+                                                    }}
+                                                  >
+                                                    (
+                                                    {formatCount(
+                                                      u.customer_count,
+                                                    )}{" "}
+                                                    Admissions)
+                                                  </span>
+                                                )}
                                               </span>
                                               <span>
                                                 {formatINR(u.sale_volume)} /{" "}
@@ -3954,35 +4499,48 @@ export default function AccountsDetailsReport({
                               ALL BRANCHES ({filteredBranches.length})
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={4} align="right">
-                              <span style={{ color: "#4f46e5" }}>
-                                {formatINR(branchGroupedTotals.sale_volume)}
-                              </span>
+                              <div>
+                                <div style={{ color: "#4f46e5" }}>
+                                  {formatINR(branchGroupedTotals.sale_volume)}
+                                </div>
+                                {branchGroupedTotals.customer_count > 0 && (
+                                  <div
+                                    style={{
+                                      fontSize: "10.5px",
+                                      color: "#64748b",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {formatCount(
+                                      branchGroupedTotals.customer_count,
+                                    )}{" "}
+                                    Admissions
+                                  </div>
+                                )}
+                              </div>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={5} align="center">
-                              {formatCount(branchGroupedTotals.customer_count)}
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={6} align="right">
-                              <span style={{ color: "#059669" }}>
+                            <Table.Summary.Cell index={5} align="right">
+                              <span style={{ color: "#c026d3" }}>
                                 {formatINR(branchGroupedTotals.collection)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={7} align="right">
+                            <Table.Summary.Cell index={6} align="right">
                               <span style={{ color: "#dc2626" }}>
                                 {formatINR(branchGroupedTotals.pending_payment)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={8} align="right">
+                            <Table.Summary.Cell index={7} align="right">
                               <span style={{ color: "#0284c7" }}>
                                 {formatINR(branchGroupedTotals.new_payment)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={9} align="right">
+                            <Table.Summary.Cell index={8} align="right">
                               <span style={{ color: "#ea580c" }}>
                                 {formatINR(branchGroupedTotals.re_payment)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={10} align="right">
-                              <span style={{ color: "#7c3aed" }}>
+                            <Table.Summary.Cell index={9} align="right">
+                              <span style={{ color: "#059669" }}>
                                 {formatINR(
                                   branchGroupedTotals.total_collection,
                                 )}
@@ -4039,7 +4597,7 @@ export default function AccountsDetailsReport({
                       checkBox="false"
                       floatingScrollOnPageScroll={true}
                       columns={branchHorizontalColumns}
-                      dataSource={filteredBranches}
+                      dataSource={sortedMatrixBranches}
                       scroll={{
                         x: branchHorizontalColumns.reduce(
                           (total, col) => total + (col.width || 112),
@@ -4048,10 +4606,10 @@ export default function AccountsDetailsReport({
                       }}
                       limit={branchPagination.limit}
                       page_number={branchPagination.page}
-                      totalPageNumber={filteredBranches.length}
+                      totalPageNumber={sortedMatrixBranches.length}
                       pageSizeOptions={["10", "15", "30", "50"]}
                       showTotal={(total) =>
-                        `Showing ${total} Branches × ${matrixDatesForBranches.length} Dates`
+                        `Showing ${total} Branches × ${matrixDatesForBranches.length} ${isMonthWise ? "Months" : "Dates"}`
                       }
                       onPaginationChange={({ page, limit }) =>
                         setBranchPagination({ page, limit })
@@ -4063,27 +4621,43 @@ export default function AccountsDetailsReport({
                               Σ
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={1} colSpan={2}>
-                              ALL BRANCHES ({filteredBranches.length})
+                              ALL BRANCHES ({sortedMatrixBranches.length})
                             </Table.Summary.Cell>
                             {matrixDatesForBranches.map((d, dIdx) => {
                               const colSum =
                                 branchMatrixTotals.perDate[d.key] || 0;
+                              const colAdm =
+                                branchMatrixTotals.perDateAdm[d.key] || 0;
                               return (
                                 <Table.Summary.Cell
                                   key={`br-sum-${d.key}`}
                                   index={3 + dIdx}
                                   align="right"
                                 >
-                                  <span
-                                    style={{
-                                      color:
-                                        colSum > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
-                                    }}
-                                  >
-                                    {colSum > 0 ? formatINR(colSum) : "–"}
-                                  </span>
+                                  <div>
+                                    <div
+                                      style={{
+                                        color:
+                                          colSum > 0
+                                            ? activeMetricConfig.color
+                                            : "#94a3b8",
+                                      }}
+                                    >
+                                      {colSum > 0 ? formatINR(colSum) : "–"}
+                                    </div>
+                                    {matrixMetric === "sale_volume" &&
+                                      colAdm > 0 && (
+                                        <div
+                                          style={{
+                                            fontSize: "10px",
+                                            color: "#64748b",
+                                            fontWeight: 500,
+                                          }}
+                                        >
+                                          {formatCount(colAdm)} Admissions
+                                        </div>
+                                      )}
+                                  </div>
                                 </Table.Summary.Cell>
                               );
                             })}
@@ -4091,9 +4665,26 @@ export default function AccountsDetailsReport({
                               index={3 + matrixDatesForBranches.length}
                               align="right"
                             >
-                              <span style={{ color: activeMetricConfig.color }}>
-                                {formatINR(branchMatrixTotals.grandTotal)}
-                              </span>
+                              <div>
+                                <div
+                                  style={{ color: activeMetricConfig.color }}
+                                >
+                                  {formatINR(branchMatrixTotals.grandTotal)}
+                                </div>
+                                {matrixMetric === "sale_volume" &&
+                                  branchMatrixTotals.grandAdm > 0 && (
+                                    <div
+                                      style={{
+                                        fontSize: "10px",
+                                        color: "#64748b",
+                                        fontWeight: 500,
+                                      }}
+                                    >
+                                      {formatCount(branchMatrixTotals.grandAdm)}{" "}
+                                      Admissions
+                                    </div>
+                                  )}
+                              </div>
                             </Table.Summary.Cell>
                           </Table.Summary.Row>
                         </Table.Summary>
@@ -4141,12 +4732,30 @@ export default function AccountsDetailsReport({
                               TOTAL ({filteredCounsellors.length} Users)
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={5} align="right">
-                              <span style={{ color: "#4f46e5" }}>
-                                {formatINR(counsellorGroupedTotals.sale_volume)}
-                              </span>
+                              <div>
+                                <div style={{ color: "#4f46e5" }}>
+                                  {formatINR(
+                                    counsellorGroupedTotals.sale_volume,
+                                  )}
+                                </div>
+                                {counsellorGroupedTotals.customer_count > 0 && (
+                                  <div
+                                    style={{
+                                      fontSize: "10.5px",
+                                      color: "#64748b",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {formatCount(
+                                      counsellorGroupedTotals.customer_count,
+                                    )}{" "}
+                                    Admissions
+                                  </div>
+                                )}
+                              </div>
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={6} align="right">
-                              <span style={{ color: "#059669" }}>
+                              <span style={{ color: "#c026d3" }}>
                                 {formatINR(counsellorGroupedTotals.collection)}
                               </span>
                             </Table.Summary.Cell>
@@ -4168,7 +4777,7 @@ export default function AccountsDetailsReport({
                               </span>
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={10} align="right">
-                              <span style={{ color: "#7c3aed" }}>
+                              <span style={{ color: "#059669" }}>
                                 {formatINR(
                                   counsellorGroupedTotals.total_collection,
                                 )}
@@ -4225,7 +4834,7 @@ export default function AccountsDetailsReport({
                       checkBox="false"
                       floatingScrollOnPageScroll={true}
                       columns={counsellorHorizontalColumns}
-                      dataSource={filteredCounsellors}
+                      dataSource={sortedMatrixCounsellors}
                       scroll={{
                         x: counsellorHorizontalColumns.reduce(
                           (total, col) => total + (col.width || 112),
@@ -4234,10 +4843,10 @@ export default function AccountsDetailsReport({
                       }}
                       limit={counsellorPagination.limit}
                       page_number={counsellorPagination.page}
-                      totalPageNumber={filteredCounsellors.length}
+                      totalPageNumber={sortedMatrixCounsellors.length}
                       pageSizeOptions={["10", "20", "50", "100"]}
                       showTotal={(total) =>
-                        `Showing ${total} Users × ${matrixDatesForCounsellors.length} Dates`
+                        `Showing ${total} Users × ${matrixDatesForCounsellors.length} ${isMonthWise ? "Months" : "Dates"}`
                       }
                       onPaginationChange={({ page, limit }) =>
                         setCounsellorPagination({ page, limit })
@@ -4249,27 +4858,43 @@ export default function AccountsDetailsReport({
                               Σ
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={1} colSpan={3}>
-                              TOTAL ({filteredCounsellors.length} Users)
+                              TOTAL ({sortedMatrixCounsellors.length} Users)
                             </Table.Summary.Cell>
                             {matrixDatesForCounsellors.map((d, dIdx) => {
                               const colSum =
                                 counsellorMatrixTotals.perDate[d.key] || 0;
+                              const colAdm =
+                                counsellorMatrixTotals.perDateAdm[d.key] || 0;
                               return (
                                 <Table.Summary.Cell
                                   key={`usr-sum-${d.key}`}
                                   index={4 + dIdx}
                                   align="right"
                                 >
-                                  <span
-                                    style={{
-                                      color:
-                                        colSum > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
-                                    }}
-                                  >
-                                    {colSum > 0 ? formatINR(colSum) : "–"}
-                                  </span>
+                                  <div>
+                                    <div
+                                      style={{
+                                        color:
+                                          colSum > 0
+                                            ? activeMetricConfig.color
+                                            : "#94a3b8",
+                                      }}
+                                    >
+                                      {colSum > 0 ? formatINR(colSum) : "–"}
+                                    </div>
+                                    {matrixMetric === "sale_volume" &&
+                                      colAdm > 0 && (
+                                        <div
+                                          style={{
+                                            fontSize: "10px",
+                                            color: "#64748b",
+                                            fontWeight: 500,
+                                          }}
+                                        >
+                                          {formatCount(colAdm)} Admissions
+                                        </div>
+                                      )}
+                                  </div>
                                 </Table.Summary.Cell>
                               );
                             })}
@@ -4277,9 +4902,28 @@ export default function AccountsDetailsReport({
                               index={4 + matrixDatesForCounsellors.length}
                               align="right"
                             >
-                              <span style={{ color: activeMetricConfig.color }}>
-                                {formatINR(counsellorMatrixTotals.grandTotal)}
-                              </span>
+                              <div>
+                                <div
+                                  style={{ color: activeMetricConfig.color }}
+                                >
+                                  {formatINR(counsellorMatrixTotals.grandTotal)}
+                                </div>
+                                {matrixMetric === "sale_volume" &&
+                                  counsellorMatrixTotals.grandAdm > 0 && (
+                                    <div
+                                      style={{
+                                        fontSize: "10px",
+                                        color: "#64748b",
+                                        fontWeight: 500,
+                                      }}
+                                    >
+                                      {formatCount(
+                                        counsellorMatrixTotals.grandAdm,
+                                      )}{" "}
+                                      Admissions
+                                    </div>
+                                  )}
+                              </div>
                             </Table.Summary.Cell>
                           </Table.Summary.Row>
                         </Table.Summary>
@@ -4289,6 +4933,699 @@ export default function AccountsDetailsReport({
                 ))}
             </div>
           </div>
+
+          {/* ================================================================
+              Payment Mode & Bank Breakdown (Date-Wise / Month-Wise & Summary)
+              ================================================================ */}
+          <div className="presales_section_header" style={{ marginTop: 28 }}>
+            <h2 className="presales_section_title">
+              <FiLayers style={{ color: "#6366f1" }} size={17} /> Payment Mode &
+              Bank Breakdown —{" "}
+              {paymentViewMode === "grouped"
+                ? "Summary"
+                : isMonthWise
+                  ? "Month-Wise"
+                  : "Date-Wise"}
+            </h2>
+            <span className="presales_section_title_badge">
+              Mode & Bank Settlement Analytics
+            </span>
+          </div>
+
+          {(() => {
+            const buildPaymentHorizontalColumns = (isBankView) => {
+              const datesList = parsedData.dailySummary || [];
+              const fixedLeft = [
+                {
+                  title: "#",
+                  key: "idx",
+                  width: 48,
+                  align: "center",
+                  fixed: "left",
+                  render: (_, __, idx) => (
+                    <span style={{ fontWeight: 600, color: "#64748b" }}>
+                      {idx + 1}
+                    </span>
+                  ),
+                },
+                {
+                  title: isBankView ? "Bank / Sub-Channel" : "Payment Mode",
+                  dataIndex: "name",
+                  key: "name",
+                  width: 165,
+                  fixed: "left",
+                  render: (text, record) => (
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
+                      {!isBankView && (
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            backgroundColor: record.color,
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span style={{ fontWeight: 600, color: "#0f172a" }}>
+                        {text}
+                      </span>
+                    </div>
+                  ),
+                },
+              ];
+
+              if (isBankView) {
+                fixedLeft.push({
+                  title: "Mode",
+                  dataIndex: "parent",
+                  key: "parent",
+                  width: 100,
+                  fixed: "left",
+                  render: (text) => (
+                    <Tag
+                      style={{
+                        margin: 0,
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        borderRadius: 5,
+                      }}
+                    >
+                      {text}
+                    </Tag>
+                  ),
+                });
+              }
+
+              fixedLeft.push({
+                title: "Share",
+                dataIndex: "share",
+                key: "share",
+                width: 78,
+                align: "center",
+                fixed: "left",
+                render: (val) => (
+                  <span style={{ fontWeight: 600, color: "#475569" }}>
+                    {val}%
+                  </span>
+                ),
+              });
+
+              const dateCols = datesList.map((d) => ({
+                title: (
+                  <div style={{ textAlign: "center", lineHeight: 1.2 }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        color: "#0f172a",
+                        fontSize: "11px",
+                      }}
+                    >
+                      {d.shortDate || d.displayDate}
+                    </div>
+                    {d.weekday && (
+                      <div
+                        style={{
+                          fontSize: "9.5px",
+                          fontWeight: 500,
+                          color: "#64748b",
+                          textTransform: "none",
+                        }}
+                      >
+                        {d.weekday}
+                      </div>
+                    )}
+                  </div>
+                ),
+                key: `pay-date-${d.key}`,
+                width: 112,
+                align: "right",
+                sorter: (a, b) =>
+                  (a.dailyMap?.[d.key] || 0) - (b.dailyMap?.[d.key] || 0),
+                render: (_, record) => {
+                  const val = record.dailyMap?.[d.key] || 0;
+                  if (!val) return EMPTY_MATRIX_CELL;
+                  return (
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        color: isBankView
+                          ? "#059669"
+                          : record.color || "#4f46e5",
+                      }}
+                    >
+                      {formatINR(val)}
+                    </span>
+                  );
+                },
+              }));
+
+              return [
+                ...fixedLeft,
+                ...dateCols,
+                {
+                  title: "TOTAL",
+                  dataIndex: "amount",
+                  key: "total",
+                  width: 128,
+                  align: "right",
+                  fixed: "right",
+                  sorter: (a, b) => (a.amount || 0) - (b.amount || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        color:
+                          val > 0
+                            ? isBankView
+                              ? "#059669"
+                              : record.color || "#4f46e5"
+                            : "#94a3b8",
+                      }}
+                    >
+                      {formatINR(val)}
+                    </span>
+                  ),
+                },
+              ];
+            };
+
+            const buildPaymentSummaryRows = (records, dailySummary) => {
+              const datesList = dailySummary || [];
+              const totalPeriods = datesList.length;
+              return (records || []).map((rec) => {
+                let activePeriods = 0;
+                let peakAmount = 0;
+                let peakLabel = "—";
+                datesList.forEach((d) => {
+                  const val = Number(rec.dailyMap?.[d.key]) || 0;
+                  if (val > 0) {
+                    activePeriods += 1;
+                    if (val > peakAmount) {
+                      peakAmount = val;
+                      peakLabel = d.shortDate || d.displayDate || "—";
+                    }
+                  }
+                });
+                const amt = Number(rec.amount) || 0;
+                return {
+                  ...rec,
+                  activePeriods,
+                  totalPeriods,
+                  avgAmount: totalPeriods > 0 ? amt / totalPeriods : 0,
+                  peakAmount,
+                  peakLabel,
+                };
+              });
+            };
+
+            const buildPaymentSummaryColumns = (isBankView) => {
+              const cols = [
+                {
+                  title: "#",
+                  key: "idx",
+                  width: 52,
+                  align: "center",
+                  fixed: "left",
+                  render: (_, __, idx) => (
+                    <span style={{ fontWeight: 600, color: "#64748b" }}>
+                      {idx + 1}
+                    </span>
+                  ),
+                },
+                {
+                  title: isBankView ? "Bank / Sub-Channel" : "Payment Mode",
+                  dataIndex: "name",
+                  key: "name",
+                  width: 210,
+                  fixed: "left",
+                  render: (text, record) => (
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
+                      {!isBankView && (
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            backgroundColor: record.color || "#4f46e5",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                        {text}
+                      </span>
+                    </div>
+                  ),
+                },
+              ];
+
+              if (isBankView) {
+                cols.push({
+                  title: "Mode",
+                  dataIndex: "parent",
+                  key: "parent",
+                  width: 120,
+                  render: (val) => (
+                    <Tag
+                      style={{
+                        margin: 0,
+                        fontSize: "10.5px",
+                        fontWeight: 600,
+                        borderRadius: 6,
+                        color: "#475569",
+                        background: "#f8fafc",
+                        borderColor: "#e2e8f0",
+                      }}
+                    >
+                      {val}
+                    </Tag>
+                  ),
+                });
+              }
+
+              cols.push(
+                {
+                  title: "Share",
+                  dataIndex: "share",
+                  key: "share",
+                  width: 110,
+                  align: "center",
+                  sorter: (a, b) => (a.amount || 0) - (b.amount || 0),
+                  render: (val, record) => {
+                    const accent = isBankView
+                      ? "#059669"
+                      : record.color || "#4f46e5";
+                    return (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          color: record.amount > 0 ? accent : "#94a3b8",
+                          background:
+                            record.amount > 0 ? `${accent}14` : "#f8fafc",
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                        }}
+                      >
+                        {val}%
+                      </span>
+                    );
+                  },
+                },
+                {
+                  title: isMonthWise ? "Active Months" : "Active Days",
+                  dataIndex: "activePeriods",
+                  key: "activePeriods",
+                  width: 130,
+                  align: "center",
+                  sorter: (a, b) =>
+                    (a.activePeriods || 0) - (b.activePeriods || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: val > 0 ? "#334155" : "#94a3b8",
+                      }}
+                    >
+                      {val} / {record.totalPeriods}
+                    </span>
+                  ),
+                },
+                {
+                  title: isMonthWise ? "Monthly Avg" : "Daily Avg",
+                  dataIndex: "avgAmount",
+                  key: "avgAmount",
+                  width: 150,
+                  align: "right",
+                  sorter: (a, b) => (a.avgAmount || 0) - (b.avgAmount || 0),
+                  render: (val) => (
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: val > 0 ? "#475569" : "#94a3b8",
+                      }}
+                    >
+                      {formatINR(val)}
+                    </span>
+                  ),
+                },
+                {
+                  title: isMonthWise ? "Peak Month" : "Peak Day",
+                  dataIndex: "peakAmount",
+                  key: "peakAmount",
+                  width: 175,
+                  align: "right",
+                  sorter: (a, b) => (a.peakAmount || 0) - (b.peakAmount || 0),
+                  render: (val, record) =>
+                    val > 0 ? (
+                      <div>
+                        <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                          {formatINR(val)}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "10.5px",
+                            color: "#64748b",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {record.peakLabel}
+                        </div>
+                      </div>
+                    ) : (
+                      <span style={{ color: "#94a3b8" }}>₹0</span>
+                    ),
+                },
+                {
+                  title: "TOTAL",
+                  dataIndex: "amount",
+                  key: "total",
+                  width: 165,
+                  align: "right",
+                  fixed: "right",
+                  sorter: (a, b) => (a.amount || 0) - (b.amount || 0),
+                  render: (val, record) => (
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        color:
+                          val > 0
+                            ? isBankView
+                              ? "#059669"
+                              : record.color || "#4f46e5"
+                            : "#94a3b8",
+                      }}
+                    >
+                      {formatINR(val)}
+                    </span>
+                  ),
+                },
+              );
+
+              return cols;
+            };
+
+            const isBankActive = paymentBreakdownTab === "banks";
+            const activeRecords = isBankActive
+              ? parsedData.subPaymentBanks
+              : parsedData.paymentModes;
+            const activeSummaryRows = buildPaymentSummaryRows(
+              activeRecords,
+              parsedData.dailySummary,
+            );
+            const activeGrandTotal = isBankActive
+              ? parsedData.totalSubBanksAmount
+              : parsedData.totalPaymentModesAmount;
+            const activePeriodTotals = isBankActive
+              ? parsedData.paymentBankPeriodTotals
+              : parsedData.paymentModePeriodTotals;
+            const horizontalCols = buildPaymentHorizontalColumns(isBankActive);
+            const summaryCols = buildPaymentSummaryColumns(isBankActive);
+            const leftFixedColSpan = isBankActive ? 4 : 3;
+            const datesCount = (parsedData.dailySummary || []).length;
+            let overallPeakAmt = 0;
+            let overallPeakLabel = "—";
+            (parsedData.dailySummary || []).forEach((d) => {
+              const pVal = Number(activePeriodTotals?.[d.key]) || 0;
+              if (pVal > overallPeakAmt) {
+                overallPeakAmt = pVal;
+                overallPeakLabel = d.shortDate || d.displayDate || "—";
+              }
+            });
+
+            return (
+              <div className="accounts_details_ledger_card">
+                <div
+                  className="accounts_details_toolbar"
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <div className="accounts_details_subtabs">
+                    <button
+                      type="button"
+                      className={`accounts_details_subtab_btn ${paymentBreakdownTab === "modes" ? "active" : ""}`}
+                      onClick={() => setPaymentBreakdownTab("modes")}
+                    >
+                      <FiCreditCard size={14} />
+                      <span>Payment Modes</span>
+                      <span className="accounts_details_count_pill">
+                        {parsedData.activePaymentModesCount} /{" "}
+                        {parsedData.paymentModes.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`accounts_details_subtab_btn ${paymentBreakdownTab === "banks" ? "active" : ""}`}
+                      onClick={() => setPaymentBreakdownTab("banks")}
+                    >
+                      <LuLandmark size={14} />
+                      <span>Payment Banks</span>
+                      <span className="accounts_details_count_pill">
+                        {parsedData.activeSubBanksCount} /{" "}
+                        {parsedData.subPaymentBanks.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="accounts_details_toolbar_right">
+                    <div
+                      className="accounts_details_subtabs"
+                      style={{ padding: 3 }}
+                    >
+                      <button
+                        type="button"
+                        className={`accounts_details_subtab_btn ${paymentViewMode === "grouped" ? "active" : ""}`}
+                        style={{ padding: "4px 12px", fontSize: "12px" }}
+                        onClick={() => setPaymentViewMode("grouped")}
+                      >
+                        Summary
+                      </button>
+                      <button
+                        type="button"
+                        className={`accounts_details_subtab_btn ${paymentViewMode === "datewise" ? "active" : ""}`}
+                        style={{ padding: "4px 12px", fontSize: "12px" }}
+                        onClick={() => setPaymentViewMode("datewise")}
+                      >
+                        {isMonthWise ? "Month-Wise" : "Date-Wise"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {paymentViewMode === "datewise" ? (
+                  <CommonTable
+                    className="accounts_details_table"
+                    rowKey="key"
+                    checkBox="false"
+                    disableLocalPagination={true}
+                    floatingScrollOnPageScroll={true}
+                    columns={horizontalCols}
+                    dataSource={activeRecords}
+                    scroll={{
+                      x: horizontalCols.reduce(
+                        (total, col) => total + (col.width || 112),
+                        0,
+                      ),
+                    }}
+                    summary={() => (
+                      <Table.Summary>
+                        <Table.Summary.Row>
+                          <Table.Summary.Cell
+                            index={0}
+                            colSpan={leftFixedColSpan}
+                          >
+                            GRAND TOTAL ({activeRecords.length}{" "}
+                            {isBankActive ? "Banks" : "Modes"})
+                          </Table.Summary.Cell>
+                          {(parsedData.dailySummary || []).map((d, dIdx) => {
+                            const colSum = activePeriodTotals?.[d.key] || 0;
+                            return (
+                              <Table.Summary.Cell
+                                key={`pay-tot-${d.key}`}
+                                index={leftFixedColSpan + dIdx}
+                                align="right"
+                              >
+                                <span
+                                  style={{
+                                    color:
+                                      colSum > 0
+                                        ? isBankActive
+                                          ? "#059669"
+                                          : "#4f46e5"
+                                        : "#94a3b8",
+                                  }}
+                                >
+                                  {colSum > 0 ? formatINR(colSum) : "–"}
+                                </span>
+                              </Table.Summary.Cell>
+                            );
+                          })}
+                          <Table.Summary.Cell
+                            index={
+                              leftFixedColSpan +
+                              (parsedData.dailySummary || []).length
+                            }
+                            align="right"
+                          >
+                            <span
+                              style={{
+                                color: isBankActive ? "#059669" : "#4f46e5",
+                              }}
+                            >
+                              {formatINR(activeGrandTotal)}
+                            </span>
+                          </Table.Summary.Cell>
+                        </Table.Summary.Row>
+                      </Table.Summary>
+                    )}
+                  />
+                ) : (
+                  <div
+                    key={`pay-summary-${paymentBreakdownTab}`}
+                    className="accounts_table_fade_in"
+                  >
+                    <CommonTable
+                      className="accounts_details_table"
+                      rowKey="key"
+                      checkBox="false"
+                      disableLocalPagination={true}
+                      floatingScrollOnPageScroll={true}
+                      columns={summaryCols}
+                      dataSource={activeSummaryRows}
+                      scroll={{
+                        x: summaryCols.reduce(
+                          (total, col) => total + (col.width || 130),
+                          0,
+                        ),
+                      }}
+                      expandable={{
+                        columnWidth: 42,
+                        rowExpandable: () => datesCount > 0,
+                        expandIcon: ({ expanded, onExpand, record }) =>
+                          datesCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => onExpand(record, e)}
+                              aria-label={
+                                expanded ? "Collapse row" : "Expand row"
+                              }
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 6,
+                                border: "1px solid #cbd5e1",
+                                background: expanded ? "#eef2ff" : "#ffffff",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                color: expanded ? "#4f46e5" : "#475569",
+                                padding: 0,
+                              }}
+                            >
+                              {expanded ? (
+                                <FiChevronDown size={13} />
+                              ) : (
+                                <FiChevronRight size={13} />
+                              )}
+                            </button>
+                          ) : null,
+                        expandedRowRender: (record) => (
+                          <PaymentExpandedPanel
+                            record={record}
+                            dailySummary={parsedData.dailySummary}
+                            periodTotals={activePeriodTotals}
+                            isMonthWise={isMonthWise}
+                            isBankView={isBankActive}
+                          />
+                        ),
+                      }}
+                      summary={() => (
+                        <Table.Summary>
+                          <Table.Summary.Row>
+                            <Table.Summary.Cell index={0} align="center" />
+                            <Table.Summary.Cell index={1} align="center">
+                              Σ
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={2}
+                              colSpan={isBankActive ? 2 : 1}
+                            >
+                              ALL {isBankActive ? "BANKS" : "MODES"} (
+                              {activeSummaryRows.length})
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isBankActive ? 4 : 3}
+                              align="center"
+                            >
+                              {activeGrandTotal > 0 ? "100.0%" : "0.0%"}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isBankActive ? 5 : 4}
+                              align="center"
+                            >
+                              {datesCount} {isMonthWise ? "Months" : "Days"}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isBankActive ? 6 : 5}
+                              align="right"
+                            >
+                              {formatINR(
+                                datesCount > 0
+                                  ? activeGrandTotal / datesCount
+                                  : 0,
+                              )}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isBankActive ? 7 : 6}
+                              align="right"
+                            >
+                              {overallPeakAmt > 0 ? (
+                                <div>
+                                  <div style={{ fontWeight: 700 }}>
+                                    {formatINR(overallPeakAmt)}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: "10px",
+                                      color: "#64748b",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {overallPeakLabel}
+                                  </div>
+                                </div>
+                              ) : (
+                                "₹0"
+                              )}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell
+                              index={isBankActive ? 8 : 7}
+                              align="right"
+                            >
+                              <span
+                                style={{
+                                  fontWeight: 800,
+                                  color: isBankActive ? "#059669" : "#4f46e5",
+                                }}
+                              >
+                                {formatINR(activeGrandTotal)}
+                              </span>
+                            </Table.Summary.Cell>
+                          </Table.Summary.Row>
+                        </Table.Summary>
+                      )}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <MatrixHoverTooltip ref={matrixTooltipRef} />
         </>
       )}
@@ -4306,7 +5643,7 @@ export default function AccountsDetailsReport({
           zIndex: -1,
           pointerEvents: "none",
           fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+            "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
         {isExporting &&
@@ -4331,6 +5668,54 @@ export default function AccountsDetailsReport({
             const pdfDateRange =
               sDateStr && eDateStr ? `${sDateStr} - ${eDateStr}` : "";
 
+            const normalizeFilterId = (val) => {
+              if (val === null || val === undefined) return "";
+              const trimmed = String(val).trim();
+              return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+            };
+            const activeRegionVal = normalizeFilterId(selectedRegionId);
+            const activeBranchVal = normalizeFilterId(selectedBranchId);
+            const matchedRegionObj = activeRegionVal
+              ? (regionOptions || []).find(
+                  (r) =>
+                    String(r?.id ?? r?.region_id ?? "").trim() ===
+                      activeRegionVal ||
+                    String(r?.name ?? r?.region_name ?? "")
+                      .toLowerCase()
+                      .trim() === activeRegionVal.toLowerCase(),
+                )
+              : null;
+            const pdfRegionLabel = activeRegionVal
+              ? matchedRegionObj?.name ||
+                matchedRegionObj?.region_name ||
+                (parsedData.allBranches || []).find(
+                  (b) =>
+                    String(b?.region_id ?? b?.regionId ?? "").trim() ===
+                    activeRegionVal,
+                )?.region_name ||
+                "All"
+              : "All";
+            const matchedBranchObj = activeBranchVal
+              ? (filterBranchOptions || []).find(
+                  (b) =>
+                    String(b?.id ?? b?.branch_id ?? "").trim() ===
+                      activeBranchVal ||
+                    String(b?.name ?? b?.branch_name ?? "")
+                      .toLowerCase()
+                      .trim() === activeBranchVal.toLowerCase(),
+                )
+              : null;
+            const pdfBranchLabel = activeBranchVal
+              ? matchedBranchObj?.name ||
+                matchedBranchObj?.branch_name ||
+                (parsedData.allBranches || []).find(
+                  (b) =>
+                    String(b?.branch_id ?? b?.id ?? "").trim() ===
+                    activeBranchVal,
+                )?.branch_name ||
+                "All"
+              : "All";
+
             const chunkArray = (arr, size) => {
               const out = [];
               for (let i = 0; i < arr.length; i += size) {
@@ -4348,30 +5733,58 @@ export default function AccountsDetailsReport({
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-end",
+                  alignItems: "center",
                   borderBottom: `2px solid ${accent}`,
-                  paddingBottom: 8,
-                  marginBottom: 14,
+                  paddingBottom: 7,
+                  marginBottom: 12,
                 }}
               >
-                <div>
-                  <h2
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <img
+                    src="/crm.png"
+                    alt="ACTE CRM"
                     style={{
-                      margin: 0,
-                      fontSize: 16,
-                      fontWeight: 800,
-                      color: accent === "#0f172a" ? "#0f172a" : "#1e1b4b",
+                      width: 28,
+                      height: 28,
+                      objectFit: "contain",
+                      flexShrink: 0,
                     }}
-                  >
-                    {title}
-                  </h2>
-                  {subtitle && (
+                  />
+                  <div>
                     <div
-                      style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}
+                      style={{
+                        fontSize: 8.5,
+                        fontWeight: 800,
+                        color: "#1e3a8a",
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        marginBottom: 1,
+                      }}
                     >
-                      {subtitle}
+                      ACTE CRM Report
                     </div>
-                  )}
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: 15,
+                        fontWeight: 800,
+                        color: accent === "#0f172a" ? "#0f172a" : "#1e1b4b",
+                      }}
+                    >
+                      {title}
+                    </h2>
+                    {subtitle && (
+                      <div
+                        style={{
+                          fontSize: 9.5,
+                          color: "#64748b",
+                          marginTop: 1,
+                        }}
+                      >
+                        {subtitle}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div
                   style={{
@@ -4384,7 +5797,14 @@ export default function AccountsDetailsReport({
                   <div style={{ fontWeight: 700, color: "#4f46e5" }}>
                     {pdfDateRange}
                   </div>
-                  <div>Conv. Fees: {convenienceFeesType}</div>
+                  <div style={{ marginTop: "2px" }}>
+                    Conv. Fees: {convenienceFeesType}
+                  </div>
+                  <div
+                    style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}
+                  >
+                    Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
+                  </div>
                 </div>
               </div>
             );
@@ -4395,8 +5815,8 @@ export default function AccountsDetailsReport({
             // SECTION 1: KPI Summary & Daily Date-Wise Ledger
             // -----------------------------------------------------------------
             const dailyList = parsedData.dailySummary || [];
-            const dailyFirstLimit = 29;
-            const dailyContLimit = 38;
+            const dailyFirstLimit = 34;
+            const dailyContLimit = 40;
             const dailyChunks = [];
             if (dailyList.length <= dailyFirstLimit) {
               dailyChunks.push(dailyList);
@@ -4427,32 +5847,63 @@ export default function AccountsDetailsReport({
                           style={{
                             display: "flex",
                             justifyContent: "space-between",
+                            alignItems: "center",
                             borderBottom: "2px solid #4f46e5",
-                            paddingBottom: 10,
-                            marginBottom: 14,
+                            paddingBottom: 9,
+                            marginBottom: 12,
                           }}
                         >
-                          <div>
-                            <h2
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                            }}
+                          >
+                            <img
+                              src="/crm.png"
+                              alt="ACTE CRM"
                               style={{
-                                margin: 0,
-                                fontSize: 18,
-                                fontWeight: 800,
-                                color: "#1e1b4b",
+                                width: 36,
+                                height: 36,
+                                objectFit: "contain",
+                                flexShrink: 0,
                               }}
-                            >
-                              ACCOUNTS DETAILED REPORT
-                            </h2>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                marginTop: 2,
-                              }}
-                            >
-                              {isMonthWise
-                                ? "Month-Wise Financial Audit Ledger"
-                                : "Date-Wise Financial Audit Ledger"}
+                            />
+                            <div>
+                              <div
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: 800,
+                                  color: "#1e3a8a",
+                                  letterSpacing: "0.06em",
+                                  textTransform: "uppercase",
+                                  marginBottom: 1,
+                                }}
+                              >
+                                ACTE CRM Report
+                              </div>
+                              <h2
+                                style={{
+                                  margin: 0,
+                                  fontSize: 17,
+                                  fontWeight: 800,
+                                  color: "#1e1b4b",
+                                }}
+                              >
+                                ACCOUNTS DETAILED REPORT
+                              </h2>
+                              <div
+                                style={{
+                                  fontSize: 10.5,
+                                  color: "#64748b",
+                                  marginTop: 1,
+                                }}
+                              >
+                                {isMonthWise
+                                  ? "Month-Wise Financial Audit Ledger"
+                                  : "Date-Wise Financial Audit Ledger"}
+                              </div>
                             </div>
                           </div>
                           <div
@@ -4460,22 +5911,35 @@ export default function AccountsDetailsReport({
                               textAlign: "right",
                               fontSize: 10.5,
                               color: "#475569",
+                              lineHeight: 1.4,
                             }}
                           >
                             <div style={{ fontWeight: 700, color: "#4f46e5" }}>
                               {pdfDateRange}
                             </div>
-                            <div>Conv. Fees: {convenienceFeesType}</div>
+                            <div style={{ marginTop: "2px" }}>
+                              Conv. Fees: {convenienceFeesType}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 10,
+                                color: "#64748b",
+                                marginTop: "2px",
+                              }}
+                            >
+                              Region: {pdfRegionLabel} &bull; Branch:{" "}
+                              {pdfBranchLabel}
+                            </div>
                           </div>
                         </div>
 
-                        {/* 4 KPI Cards */}
+                        {/* 6 KPI Cards */}
                         <div
                           style={{
                             display: "grid",
-                            gridTemplateColumns: "repeat(4, 1fr)",
-                            gap: 8,
-                            marginBottom: 16,
+                            gridTemplateColumns: "repeat(6, 1fr)",
+                            gap: 6,
+                            marginBottom: 13,
                           }}
                         >
                           {[
@@ -4488,14 +5952,26 @@ export default function AccountsDetailsReport({
                             {
                               label: "COLLECTION",
                               val: formatINR(parsedData.totals.collection),
-                              color: "#059669",
-                              bg: "#ecfdf5",
+                              color: "#c026d3",
+                              bg: "#fdf4ff",
                             },
                             {
                               label: "PENDING PAYMENT",
                               val: formatINR(parsedData.totals.pending_payment),
                               color: "#dc2626",
                               bg: "#fef2f2",
+                            },
+                            {
+                              label: "NEW PAYMENT",
+                              val: formatINR(parsedData.totals.new_payment),
+                              color: "#0284c7",
+                              bg: "#e0f2fe",
+                            },
+                            {
+                              label: "RE-PAYMENT",
+                              val: formatINR(parsedData.totals.re_payment),
+                              color: "#ea580c",
+                              bg: "#fff7ed",
                             },
                             {
                               label: "TOTAL COLLECTION",
@@ -4510,26 +5986,28 @@ export default function AccountsDetailsReport({
                               key={k.label}
                               style={{
                                 background: k.bg,
-                                padding: "8px 10px",
+                                padding: "7px 8px",
                                 borderRadius: 6,
                                 border: "1px solid #e2e8f0",
                               }}
                             >
                               <div
                                 style={{
-                                  fontSize: 8.5,
+                                  fontSize: 7.5,
                                   fontWeight: 700,
                                   color: "#475569",
+                                  whiteSpace: "nowrap",
                                 }}
                               >
                                 {k.label}
                               </div>
                               <div
                                 style={{
-                                  fontSize: 13,
+                                  fontSize: 11.5,
                                   fontWeight: 800,
                                   color: k.color,
                                   marginTop: 2,
+                                  whiteSpace: "nowrap",
                                 }}
                               >
                                 {k.val}
@@ -4562,6 +6040,11 @@ export default function AccountsDetailsReport({
                             style={{ padding: "6px 6px", textAlign: "right" }}
                           >
                             Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "center" }}
+                          >
+                            Adm.
                           </th>
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
@@ -4624,6 +6107,14 @@ export default function AccountsDetailsReport({
                               {formatINR(d.sale_volume)}
                             </td>
                             <td
+                              style={{
+                                padding: "5px 5px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(d.customer_count)}
+                            </td>
+                            <td
                               style={{ padding: "5px 6px", textAlign: "right" }}
                             >
                               {formatINR(d.course_fees)}
@@ -4637,7 +6128,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5px 6px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(d.collection)}
@@ -4665,7 +6156,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5px 6px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                                 fontWeight: 700,
                               }}
                             >
@@ -4698,6 +6189,14 @@ export default function AccountsDetailsReport({
                             </td>
                             <td
                               style={{
+                                padding: "5.5px 5px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(parsedData.totals.customer_count)}
+                            </td>
+                            <td
+                              style={{
                                 padding: "5.5px 6px",
                                 textAlign: "right",
                               }}
@@ -4716,7 +6215,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5.5px 6px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(parsedData.totals.collection)}
@@ -4750,7 +6249,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5.5px 6px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                               }}
                             >
                               {formatINR(parsedData.totals.total_collection)}
@@ -4807,7 +6306,7 @@ export default function AccountsDetailsReport({
                           <th
                             style={{ padding: "6px 6px", textAlign: "center" }}
                           >
-                            Cust
+                            Adm.
                           </th>
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
@@ -4883,7 +6382,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5px 6px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(b.collection)}
@@ -4911,7 +6410,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5px 6px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                                 fontWeight: 700,
                               }}
                             >
@@ -4955,7 +6454,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "6px 6px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(parsedData.totals.collection)}
@@ -4989,7 +6488,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "6px 6px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                               }}
                             >
                               {formatINR(parsedData.totals.total_collection)}
@@ -5003,229 +6502,535 @@ export default function AccountsDetailsReport({
               );
             });
 
-            // -----------------------------------------------------------------
-            // SECTION 3: Branch Breakdown — Date-Wise (Horizontal Dates)
-            // -----------------------------------------------------------------
-            const branchDateBlocks = chunkArray(matrixDatesForBranches, 7);
-            const branchDateRowChunks = chunkArray(branchList, 36);
-            branchDateBlocks.forEach((dBlock, dBlockIdx) => {
-              const dRangeLabel =
-                dBlock.length > 0
-                  ? `${dBlock[0].shortDate || dBlock[0].displayDate}${
-                      dBlock.length > 1
-                        ? ` to ${dBlock[dBlock.length - 1].shortDate || dBlock[dBlock.length - 1].displayDate}`
-                        : ""
-                    }`
-                  : "";
+            // Shared helper: packs each metric's horizontal blocks onto its own full pages without mixing metrics
+            const appendPackedMatrixPdfPages = ({
+              sectionKey,
+              sectionTitle,
+              records,
+              datesList,
+              dateBlockSize,
+              maxRowsPerChunk,
+              leftCols,
+              dateColWidth,
+              totalColWidth,
+            }) => {
+              const dateBlocks = isMonthWise
+                ? chunkArray(datesList, dateBlockSize)
+                : groupDatesSundayToSaturday(datesList, dateBlockSize);
+              const MAX_PAGE_BLOCKS_HEIGHT = 880;
 
-              branchDateRowChunks.forEach((bChunk, bChunkIdx) => {
-                const isLastRowChunk =
-                  bChunkIdx === branchDateRowChunks.length - 1;
-                pdfPages.push(
-                  <div
-                    key={`pdf-branch-dw-${dBlockIdx}-${bChunkIdx}`}
-                    className="accounts_pdf_page"
-                    style={PDF_PAGE_STYLE}
-                  >
-                    <div>
-                      {renderPdfSectionHeader(
-                        `BRANCH BREAKDOWN — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} (${activeMetricConfig.label.toUpperCase()})${
-                          branchDateBlocks.length > 1
-                            ? ` • Group ${dBlockIdx + 1}/${branchDateBlocks.length}`
-                            : ""
-                        }`,
-                        `Horizontal ${isMonthWise ? "Month" : "Date"} Breakdown (${dRangeLabel})`,
-                        "#4f46e5",
-                      )}
+              MATRIX_METRICS.forEach((metricCfg) => {
+                const isSaleVolMetric = metricCfg.key === "sale_volume";
+                const sortedMetricRecords = sortByMetricDesc(
+                  records,
+                  metricCfg.key,
+                );
+                const rowChunks = chunkArray(
+                  sortedMetricRecords,
+                  isSaleVolMetric
+                    ? Math.min(maxRowsPerChunk, 28)
+                    : maxRowsPerChunk,
+                );
+                const perRowH = isSaleVolMetric ? 27 : 19;
+                const totalRowH = isSaleVolMetric ? 28 : 21;
+                const metricBlocks = [];
 
-                      <table
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          fontSize: 8.5,
-                          tableLayout: "fixed",
-                        }}
-                      >
-                        <thead>
-                          <tr
-                            style={{ background: "#4338ca", color: "#ffffff" }}
+                dateBlocks.forEach((dBlock, dBlockIdx) => {
+                  const firstLabel =
+                    dBlock[0]?.shortDate || dBlock[0]?.displayDate || "";
+                  const lastLabel =
+                    dBlock[dBlock.length - 1]?.shortDate ||
+                    dBlock[dBlock.length - 1]?.displayDate ||
+                    firstLabel;
+                  const dRangeLabel =
+                    dBlock.length > 0
+                      ? `${firstLabel}${dBlock.length > 1 ? ` to ${lastLabel}` : ""}`
+                      : "";
+
+                  rowChunks.forEach((rChunk, rChunkIdx) => {
+                    const isLastRowChunk = rChunkIdx === rowChunks.length - 1;
+                    const estHeight =
+                      56 +
+                      rChunk.length * perRowH +
+                      (isLastRowChunk ? totalRowH : 0);
+
+                    metricBlocks.push({
+                      key: `${sectionKey}-${metricCfg.key}-${dBlockIdx}-${rChunkIdx}`,
+                      startLabel: firstLabel,
+                      endLabel: lastLabel,
+                      estHeight,
+                      element: (
+                        <div
+                          key={`blk-${sectionKey}-${metricCfg.key}-${dBlockIdx}-${rChunkIdx}`}
+                          style={{ marginBottom: 10 }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: "3.5px 8px",
+                              marginBottom: 4,
+                              borderRadius: 4,
+                              background: `${metricCfg.color}12`,
+                              borderLeft: `3px solid ${metricCfg.color}`,
+                            }}
                           >
-                            <th
+                            <span
                               style={{
-                                padding: "5px 5px",
-                                textAlign: "left",
-                                width: "112px",
+                                fontSize: 9,
+                                fontWeight: 800,
+                                color: metricCfg.color,
+                                letterSpacing: "0.02em",
                               }}
                             >
-                              Branch
-                            </th>
-                            <th
+                              {metricCfg.label.toUpperCase()}
+                              {dateBlocks.length > 1
+                                ? ` • ${isMonthWise ? "Group" : "Week"} ${dBlockIdx + 1}/${dateBlocks.length}`
+                                : ""}
+                              {rowChunks.length > 1
+                                ? ` (${rChunkIdx + 1}/${rowChunks.length})`
+                                : ""}
+                            </span>
+                            <span
                               style={{
-                                padding: "5px 4px",
-                                textAlign: "center",
-                                width: "60px",
+                                fontSize: 8.5,
+                                fontWeight: 600,
+                                color: "#475569",
                               }}
                             >
-                              Region
-                            </th>
-                            {dBlock.map((d) => (
-                              <th
-                                key={`pdf-bh-${d.key}`}
+                              {dRangeLabel}
+                            </span>
+                          </div>
+
+                          <table
+                            style={{
+                              width: "100%",
+                              borderCollapse: "collapse",
+                              fontSize: 8.5,
+                              tableLayout: "fixed",
+                            }}
+                          >
+                            <thead>
+                              <tr
                                 style={{
-                                  padding: "4px 4px",
-                                  textAlign: "right",
-                                  width: "66px",
-                                  lineHeight: 1.2,
+                                  background: metricCfg.color,
+                                  color: "#ffffff",
                                 }}
                               >
-                                <div>{d.shortDate || d.displayDate}</div>
-                                <div
+                                {leftCols.map((col) => (
+                                  <th
+                                    key={`th-${col.key}`}
+                                    style={{
+                                      padding: "4px 4px",
+                                      textAlign: col.align || "left",
+                                      width: col.width,
+                                    }}
+                                  >
+                                    {col.label}
+                                  </th>
+                                ))}
+                                {dBlock.map((d) => (
+                                  <th
+                                    key={`th-${metricCfg.key}-${d.key}`}
+                                    style={{
+                                      padding: "3.5px 3px",
+                                      textAlign: "right",
+                                      width: dateColWidth,
+                                      lineHeight: 1.15,
+                                    }}
+                                  >
+                                    <div>{d.shortDate || d.displayDate}</div>
+                                    {d.weekday && (
+                                      <div
+                                        style={{
+                                          fontSize: 7,
+                                          fontWeight: 500,
+                                          opacity: 0.85,
+                                        }}
+                                      >
+                                        {d.weekday}
+                                      </div>
+                                    )}
+                                  </th>
+                                ))}
+                                <th
                                   style={{
-                                    fontSize: 7.5,
-                                    fontWeight: 500,
-                                    opacity: 0.85,
+                                    padding: "4px 4px",
+                                    textAlign: "right",
+                                    width: totalColWidth,
                                   }}
                                 >
-                                  {d.weekday}
-                                </div>
-                              </th>
-                            ))}
-                            <th
-                              style={{
-                                padding: "5px 5px",
-                                textAlign: "right",
-                                width: "84px",
-                              }}
-                            >
-                              Total
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {bChunk.map((b, idx) => (
-                            <tr
-                              key={`pdf-bdw-${b.id || idx}`}
-                              style={{
-                                background:
-                                  idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                                borderBottom: "1px solid #e2e8f0",
-                              }}
-                            >
-                              <td
-                                style={{
-                                  padding: "4.5px 5px",
-                                  fontWeight: 700,
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {b.name}
-                              </td>
-                              <td
-                                style={{
-                                  padding: "4.5px 4px",
-                                  textAlign: "center",
-                                  color: "#475569",
-                                }}
-                              >
-                                {b.region_name}
-                              </td>
-                              {dBlock.map((d) => {
-                                const val =
-                                  b.dailyMap?.[d.key]?.[matrixMetric] || 0;
-                                return (
-                                  <td
-                                    key={`pdf-bc-${b.id}-${d.key}`}
-                                    style={{
-                                      padding: "4.5px 4px",
-                                      textAlign: "right",
-                                      color:
-                                        val > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
-                                      fontWeight: val > 0 ? 700 : 400,
-                                    }}
-                                  >
-                                    {val > 0 ? formatINR(val) : "–"}
-                                  </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "4.5px 5px",
-                                  textAlign: "right",
-                                  fontWeight: 800,
-                                  color: activeMetricConfig.color,
-                                }}
-                              >
-                                {formatINR(b[matrixMetric] || 0)}
-                              </td>
-                            </tr>
-                          ))}
-
-                          {isLastRowChunk && (
-                            <tr
-                              style={{
-                                background: "#f5f3ff",
-                                borderTop: "2px solid #4f46e5",
-                                fontWeight: 800,
-                              }}
-                            >
-                              <td
-                                colSpan={2}
-                                style={{
-                                  padding: "5.5px 5px",
-                                  color: "#1e1b4b",
-                                }}
-                              >
-                                GRAND TOTAL
-                              </td>
-                              {dBlock.map((d) => {
-                                const sumVal = branchList.reduce(
-                                  (s, br) =>
+                                  Total
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rChunk.map((rec, idx) => {
+                                const rowBlockTotal = dBlock.reduce(
+                                  (s, d) =>
                                     s +
-                                    (br.dailyMap?.[d.key]?.[matrixMetric] || 0),
+                                    (rec.dailyMap?.[d.key]?.[metricCfg.key] ||
+                                      0),
                                   0,
                                 );
+                                const rowBlockAdm = isSaleVolMetric
+                                  ? dBlock.reduce(
+                                      (s, d) =>
+                                        s +
+                                        (rec.dailyMap?.[d.key]
+                                          ?.customer_count || 0),
+                                      0,
+                                    )
+                                  : 0;
                                 return (
-                                  <td
-                                    key={`pdf-bs-${d.key}`}
+                                  <tr
+                                    key={`tr-${metricCfg.key}-${rec.id || idx}`}
                                     style={{
-                                      padding: "5.5px 4px",
-                                      textAlign: "right",
-                                      color:
-                                        sumVal > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
+                                      background:
+                                        idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                      borderBottom: "1px solid #e2e8f0",
                                     }}
                                   >
-                                    {sumVal > 0 ? formatINR(sumVal) : "–"}
-                                  </td>
+                                    {leftCols.map((col) => (
+                                      <td
+                                        key={`td-${col.key}`}
+                                        style={{
+                                          padding: "4px 4px",
+                                          textAlign: col.align || "left",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                          ...col.cellStyle,
+                                        }}
+                                      >
+                                        {col.render(rec)}
+                                      </td>
+                                    ))}
+                                    {dBlock.map((d) => {
+                                      const val =
+                                        rec.dailyMap?.[d.key]?.[
+                                          metricCfg.key
+                                        ] || 0;
+                                      const adm = isSaleVolMetric
+                                        ? rec.dailyMap?.[d.key]
+                                            ?.customer_count || 0
+                                        : 0;
+                                      const hasCell = val > 0 || adm > 0;
+                                      return (
+                                        <td
+                                          key={`td-${metricCfg.key}-${rec.id}-${d.key}`}
+                                          style={{
+                                            padding: "4px 3px",
+                                            textAlign: "right",
+                                            whiteSpace: "nowrap",
+                                            color:
+                                              val > 0
+                                                ? metricCfg.color
+                                                : "#94a3b8",
+                                            fontWeight: val > 0 ? 700 : 400,
+                                          }}
+                                        >
+                                          {hasCell ? (
+                                            <>
+                                              <div>
+                                                {val > 0 ? formatINR(val) : "–"}
+                                              </div>
+                                              {isSaleVolMetric && adm > 0 && (
+                                                <div
+                                                  style={{
+                                                    fontSize: 6.8,
+                                                    fontWeight: 500,
+                                                    color: "#64748b",
+                                                    lineHeight: 1.15,
+                                                  }}
+                                                >
+                                                  {formatCount(adm)} adm
+                                                </div>
+                                              )}
+                                            </>
+                                          ) : (
+                                            "–"
+                                          )}
+                                        </td>
+                                      );
+                                    })}
+                                    <td
+                                      style={{
+                                        padding: "4px 4px",
+                                        textAlign: "right",
+                                        whiteSpace: "nowrap",
+                                        fontWeight: 800,
+                                        color:
+                                          rowBlockTotal > 0
+                                            ? metricCfg.color
+                                            : "#94a3b8",
+                                      }}
+                                    >
+                                      {rowBlockTotal > 0 || rowBlockAdm > 0 ? (
+                                        <>
+                                          <div>
+                                            {rowBlockTotal > 0
+                                              ? formatINR(rowBlockTotal)
+                                              : "–"}
+                                          </div>
+                                          {isSaleVolMetric &&
+                                            rowBlockAdm > 0 && (
+                                              <div
+                                                style={{
+                                                  fontSize: 6.8,
+                                                  fontWeight: 600,
+                                                  color: "#475569",
+                                                  lineHeight: 1.15,
+                                                }}
+                                              >
+                                                {formatCount(rowBlockAdm)} adm
+                                              </div>
+                                            )}
+                                        </>
+                                      ) : (
+                                        "–"
+                                      )}
+                                    </td>
+                                  </tr>
                                 );
                               })}
-                              <td
-                                style={{
-                                  padding: "5.5px 5px",
-                                  textAlign: "right",
-                                  color: activeMetricConfig.color,
-                                }}
-                              >
-                                {formatINR(
-                                  branchList.reduce(
-                                    (s, br) => s + (br[matrixMetric] || 0),
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>,
-                );
+
+                              {isLastRowChunk && (
+                                <tr
+                                  style={{
+                                    background: "#f5f3ff",
+                                    borderTop: `1.5px solid ${metricCfg.color}`,
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  <td
+                                    colSpan={leftCols.length}
+                                    style={{
+                                      padding: "4.5px 4px",
+                                      color: "#1e1b4b",
+                                    }}
+                                  >
+                                    GRAND TOTAL
+                                  </td>
+                                  {dBlock.map((d) => {
+                                    const sumVal = records.reduce(
+                                      (s, item) =>
+                                        s +
+                                        (item.dailyMap?.[d.key]?.[
+                                          metricCfg.key
+                                        ] || 0),
+                                      0,
+                                    );
+                                    const sumAdm = isSaleVolMetric
+                                      ? records.reduce(
+                                          (s, item) =>
+                                            s +
+                                            (item.dailyMap?.[d.key]
+                                              ?.customer_count || 0),
+                                          0,
+                                        )
+                                      : 0;
+                                    return (
+                                      <td
+                                        key={`tot-${metricCfg.key}-${d.key}`}
+                                        style={{
+                                          padding: "4.5px 3px",
+                                          textAlign: "right",
+                                          whiteSpace: "nowrap",
+                                          color:
+                                            sumVal > 0
+                                              ? metricCfg.color
+                                              : "#94a3b8",
+                                        }}
+                                      >
+                                        {sumVal > 0 || sumAdm > 0 ? (
+                                          <>
+                                            <div>
+                                              {sumVal > 0
+                                                ? formatINR(sumVal)
+                                                : "–"}
+                                            </div>
+                                            {isSaleVolMetric && sumAdm > 0 && (
+                                              <div
+                                                style={{
+                                                  fontSize: 6.8,
+                                                  fontWeight: 600,
+                                                  color: "#475569",
+                                                  lineHeight: 1.15,
+                                                }}
+                                              >
+                                                {formatCount(sumAdm)} adm
+                                              </div>
+                                            )}
+                                          </>
+                                        ) : (
+                                          "–"
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  {(() => {
+                                    const blockGrandTotal = records.reduce(
+                                      (s, item) =>
+                                        s +
+                                        dBlock.reduce(
+                                          (ds, d) =>
+                                            ds +
+                                            (item.dailyMap?.[d.key]?.[
+                                              metricCfg.key
+                                            ] || 0),
+                                          0,
+                                        ),
+                                      0,
+                                    );
+                                    const blockGrandAdm = isSaleVolMetric
+                                      ? records.reduce(
+                                          (s, item) =>
+                                            s +
+                                            dBlock.reduce(
+                                              (ds, d) =>
+                                                ds +
+                                                (item.dailyMap?.[d.key]
+                                                  ?.customer_count || 0),
+                                              0,
+                                            ),
+                                          0,
+                                        )
+                                      : 0;
+                                    return (
+                                      <td
+                                        style={{
+                                          padding: "4.5px 4px",
+                                          textAlign: "right",
+                                          whiteSpace: "nowrap",
+                                          color:
+                                            blockGrandTotal > 0
+                                              ? metricCfg.color
+                                              : "#94a3b8",
+                                        }}
+                                      >
+                                        {blockGrandTotal > 0 ||
+                                        blockGrandAdm > 0 ? (
+                                          <>
+                                            <div>
+                                              {blockGrandTotal > 0
+                                                ? formatINR(blockGrandTotal)
+                                                : "–"}
+                                            </div>
+                                            {isSaleVolMetric &&
+                                              blockGrandAdm > 0 && (
+                                                <div
+                                                  style={{
+                                                    fontSize: 6.8,
+                                                    fontWeight: 700,
+                                                    color: "#475569",
+                                                    lineHeight: 1.15,
+                                                  }}
+                                                >
+                                                  {formatCount(blockGrandAdm)}{" "}
+                                                  adm
+                                                </div>
+                                              )}
+                                          </>
+                                        ) : (
+                                          "–"
+                                        )}
+                                      </td>
+                                    );
+                                  })()}
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      ),
+                    });
+                  });
+                });
+
+                const packedPages = [];
+                let currentBlocks = [];
+                let usedHeight = 0;
+
+                metricBlocks.forEach((blk) => {
+                  if (
+                    currentBlocks.length > 0 &&
+                    usedHeight + blk.estHeight > MAX_PAGE_BLOCKS_HEIGHT
+                  ) {
+                    packedPages.push(currentBlocks);
+                    currentBlocks = [];
+                    usedHeight = 0;
+                  }
+                  currentBlocks.push(blk);
+                  usedHeight += blk.estHeight;
+                });
+                if (currentBlocks.length > 0) {
+                  packedPages.push(currentBlocks);
+                }
+
+                packedPages.forEach((pageBlocks, pageIdx) => {
+                  const pStart = pageBlocks[0]?.startLabel || "";
+                  const pEnd =
+                    pageBlocks[pageBlocks.length - 1]?.endLabel || pStart;
+                  const pageRange =
+                    pStart && pEnd && pStart !== pEnd
+                      ? `${pStart} to ${pEnd}`
+                      : pStart;
+
+                  pdfPages.push(
+                    <div
+                      key={`pdf-${sectionKey}-${metricCfg.key}-${pageIdx}`}
+                      className="accounts_pdf_page"
+                      style={PDF_PAGE_STYLE}
+                    >
+                      <div>
+                        {renderPdfSectionHeader(
+                          `${sectionTitle} (${metricCfg.label.toUpperCase()})${
+                            packedPages.length > 1
+                              ? ` • (${pageIdx + 1}/${packedPages.length})`
+                              : ""
+                          }`,
+                          `Horizontal ${isMonthWise ? "Month" : "Date"} Breakdown${pageRange ? ` (${pageRange})` : ""}`,
+                          metricCfg.color,
+                        )}
+                        {pageBlocks.map((b) => b.element)}
+                      </div>
+                    </div>,
+                  );
+                });
               });
+            };
+
+            // -----------------------------------------------------------------
+            // SECTION 3: Branch Breakdown — Date-Wise / Month-Wise (Per Metric)
+            // -----------------------------------------------------------------
+            appendPackedMatrixPdfPages({
+              sectionKey: "branch-dw",
+              sectionTitle: `BRANCH BREAKDOWN — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              records: branchList,
+              datesList: matrixDatesForBranches,
+              dateBlockSize: 7,
+              maxRowsPerChunk: 34,
+              dateColWidth: "66px",
+              totalColWidth: "84px",
+              leftCols: [
+                {
+                  key: "branch",
+                  label: "Branch",
+                  width: "112px",
+                  cellStyle: { fontWeight: 700 },
+                  render: (b) => b.name,
+                },
+                {
+                  key: "region",
+                  label: "Region",
+                  width: "60px",
+                  align: "center",
+                  cellStyle: { color: "#475569" },
+                  render: (b) => b.region_name,
+                },
+              ],
             });
 
             // -----------------------------------------------------------------
@@ -5274,6 +7079,11 @@ export default function AccountsDetailsReport({
                             style={{ padding: "6px 5px", textAlign: "right" }}
                           >
                             Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "center" }}
+                          >
+                            Adm.
                           </th>
                           <th
                             style={{ padding: "6px 5px", textAlign: "right" }}
@@ -5341,8 +7151,16 @@ export default function AccountsDetailsReport({
                             <td
                               style={{
                                 padding: "4px 5px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(u.customer_count)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(u.collection)}
@@ -5370,7 +7188,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "4px 5px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                                 fontWeight: 700,
                               }}
                             >
@@ -5405,8 +7223,21 @@ export default function AccountsDetailsReport({
                             <td
                               style={{
                                 padding: "5.5px 5px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(
+                                usersList.reduce(
+                                  (s, usr) => s + (usr.customer_count || 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#c026d3",
                               }}
                             >
                               {formatINR(parsedData.totals.collection)}
@@ -5440,7 +7271,7 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "5.5px 5px",
                                 textAlign: "right",
-                                color: "#7c3aed",
+                                color: "#059669",
                               }}
                             >
                               {formatINR(parsedData.totals.total_collection)}
@@ -5455,43 +7286,127 @@ export default function AccountsDetailsReport({
             });
 
             // -----------------------------------------------------------------
-            // SECTION 5: User Ledger — Date-Wise (Horizontal Dates, 38 rows/page)
+            // SECTION 5: User Ledger — Date-Wise / Month-Wise (Per Metric)
             // -----------------------------------------------------------------
-            const userDateBlocks = chunkArray(matrixDatesForCounsellors, 6);
-            const userDateRowChunks = chunkArray(usersList, 38);
-            userDateBlocks.forEach((dBlock, dBlockIdx) => {
-              const dRangeLabel =
-                dBlock.length > 0
-                  ? `${dBlock[0].shortDate || dBlock[0].displayDate}${
-                      dBlock.length > 1
-                        ? ` to ${dBlock[dBlock.length - 1].shortDate || dBlock[dBlock.length - 1].displayDate}`
-                        : ""
-                    }`
-                  : "";
+            appendPackedMatrixPdfPages({
+              sectionKey: "users-dw",
+              sectionTitle: `USER LEDGER — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              records: usersList,
+              datesList: matrixDatesForCounsellors,
+              dateBlockSize: 7,
+              maxRowsPerChunk: 36,
+              dateColWidth: "62px",
+              totalColWidth: "72px",
+              leftCols: [
+                {
+                  key: "id",
+                  label: "ID",
+                  width: "52px",
+                  cellStyle: { fontWeight: 700, color: "#4f46e5" },
+                  render: (u) => u.view_user_id,
+                },
+                {
+                  key: "name",
+                  label: "User Name",
+                  width: "98px",
+                  cellStyle: { fontWeight: 600 },
+                  render: (u) => u.user_name,
+                },
+                {
+                  key: "branch",
+                  label: "Branch",
+                  width: "72px",
+                  cellStyle: { color: "#475569" },
+                  render: (u) => u.branch_name,
+                },
+              ],
+            });
 
-              userDateRowChunks.forEach((uChunk, uChunkIdx) => {
-                const isLastUserDateChunk =
-                  uChunkIdx === userDateRowChunks.length - 1;
-                pdfPages.push(
-                  <div
-                    key={`pdf-users-dw-${dBlockIdx}-${uChunkIdx}`}
-                    className="accounts_pdf_page"
-                    style={PDF_PAGE_STYLE}
-                  >
-                    <div>
-                      {renderPdfSectionHeader(
-                        `USER LEDGER — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"} (${activeMetricConfig.label.toUpperCase()})${
-                          userDateBlocks.length > 1
-                            ? ` • Group ${dBlockIdx + 1}/${userDateBlocks.length}`
-                            : ""
-                        }${
-                          userDateRowChunks.length > 1
-                            ? ` (${uChunkIdx + 1}/${userDateRowChunks.length})`
-                            : ""
-                        }`,
-                        `Horizontal ${isMonthWise ? "Month" : "Date"} Breakdown (${dRangeLabel})`,
-                        "#0f172a",
-                      )}
+            // -----------------------------------------------------------------
+            // SECTION 6: Payment Modes & Banks — Date-Wise / Month-Wise Matrix
+            // -----------------------------------------------------------------
+            const appendPaymentMatrixPdfPages = ({
+              sectionKey,
+              sectionTitle,
+              accent,
+              blockLabel,
+              records,
+              periodTotalsMap,
+              leftCols,
+              dateColWidth,
+              totalColWidth,
+            }) => {
+              const datesList = parsedData.dailySummary || [];
+              const dateBlocks = isMonthWise
+                ? chunkArray(datesList, 7)
+                : groupDatesSundayToSaturday(datesList, 7);
+              const MAX_PAGE_BLOCKS_HEIGHT = 880;
+              const perRowH = 19;
+              const totalRowH = 21;
+              const metricBlocks = [];
+
+              dateBlocks.forEach((dBlock, dBlockIdx) => {
+                const firstLabel =
+                  dBlock[0]?.shortDate || dBlock[0]?.displayDate || "";
+                const lastLabel =
+                  dBlock[dBlock.length - 1]?.shortDate ||
+                  dBlock[dBlock.length - 1]?.displayDate ||
+                  firstLabel;
+                const dRangeLabel =
+                  dBlock.length > 0
+                    ? `${firstLabel}${dBlock.length > 1 ? ` to ${lastLabel}` : ""}`
+                    : "";
+                const estHeight = 56 + records.length * perRowH + totalRowH;
+                const blockTotalAmt = dBlock.reduce(
+                  (s, d) => s + (periodTotalsMap?.[d.key] || 0),
+                  0,
+                );
+
+                metricBlocks.push({
+                  key: `${sectionKey}-${dBlockIdx}`,
+                  startLabel: firstLabel,
+                  endLabel: lastLabel,
+                  estHeight,
+                  element: (
+                    <div
+                      key={`blk-${sectionKey}-${dBlockIdx}`}
+                      style={{ marginBottom: 12 }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "3.5px 8px",
+                          marginBottom: 4,
+                          borderRadius: 4,
+                          background: `${accent}12`,
+                          borderLeft: `3px solid ${accent}`,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 800,
+                            color: accent,
+                            letterSpacing: "0.02em",
+                          }}
+                        >
+                          {blockLabel}
+                          {dateBlocks.length > 1
+                            ? ` • ${isMonthWise ? "Group" : "Week"} ${dBlockIdx + 1}/${dateBlocks.length}`
+                            : ""}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: 600,
+                            color: "#475569",
+                          }}
+                        >
+                          {dRangeLabel}
+                        </span>
+                      </div>
 
                       <table
                         style={{
@@ -5503,62 +7418,52 @@ export default function AccountsDetailsReport({
                       >
                         <thead>
                           <tr
-                            style={{ background: "#0f172a", color: "#ffffff" }}
+                            style={{
+                              background: accent,
+                              color: "#ffffff",
+                            }}
                           >
-                            <th
-                              style={{
-                                padding: "5px 4px",
-                                textAlign: "left",
-                                width: "58px",
-                              }}
-                            >
-                              ID
-                            </th>
-                            <th
-                              style={{
-                                padding: "5px 4px",
-                                textAlign: "left",
-                                width: "108px",
-                              }}
-                            >
-                              User Name
-                            </th>
-                            <th
-                              style={{
-                                padding: "5px 4px",
-                                textAlign: "left",
-                                width: "76px",
-                              }}
-                            >
-                              Branch
-                            </th>
+                            {leftCols.map((col) => (
+                              <th
+                                key={`th-${col.key}`}
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: col.align || "left",
+                                  width: col.width,
+                                }}
+                              >
+                                {col.label}
+                              </th>
+                            ))}
                             {dBlock.map((d) => (
                               <th
-                                key={`pdf-uh-${d.key}`}
+                                key={`th-${sectionKey}-${d.key}`}
                                 style={{
-                                  padding: "4px 3px",
+                                  padding: "3.5px 3px",
                                   textAlign: "right",
-                                  width: "68px",
-                                  lineHeight: 1.2,
+                                  width: dateColWidth,
+                                  lineHeight: 1.15,
                                 }}
                               >
                                 <div>{d.shortDate || d.displayDate}</div>
-                                <div
-                                  style={{
-                                    fontSize: 7.5,
-                                    fontWeight: 500,
-                                    opacity: 0.85,
-                                  }}
-                                >
-                                  {d.weekday}
-                                </div>
+                                {d.weekday && (
+                                  <div
+                                    style={{
+                                      fontSize: 7,
+                                      fontWeight: 500,
+                                      opacity: 0.85,
+                                    }}
+                                  >
+                                    {d.weekday}
+                                  </div>
+                                )}
                               </th>
                             ))}
                             <th
                               style={{
-                                padding: "5px 4px",
+                                padding: "4px 4px",
                                 textAlign: "right",
-                                width: "78px",
+                                width: totalColWidth,
                               }}
                             >
                               Total
@@ -5566,142 +7471,601 @@ export default function AccountsDetailsReport({
                           </tr>
                         </thead>
                         <tbody>
-                          {uChunk.map((u, idx) => (
-                            <tr
-                              key={`pdf-udw-${u.id || idx}`}
-                              style={{
-                                background:
-                                  idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                                borderBottom: "1px solid #e2e8f0",
-                              }}
-                            >
-                              <td
+                          {records.map((rec, idx) => {
+                            const rowBlockTotal = dBlock.reduce(
+                              (s, d) => s + (rec.dailyMap?.[d.key] || 0),
+                              0,
+                            );
+                            return (
+                              <tr
+                                key={`tr-${sectionKey}-${rec.key || idx}`}
                                 style={{
-                                  padding: "4px 4px",
-                                  fontWeight: 700,
-                                  color: "#4f46e5",
+                                  background:
+                                    idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                  borderBottom: "1px solid #e2e8f0",
                                 }}
                               >
-                                {u.view_user_id}
-                              </td>
-                              <td
-                                style={{
-                                  padding: "4px 4px",
-                                  fontWeight: 600,
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {u.user_name}
-                              </td>
-                              <td
-                                style={{
-                                  padding: "4px 4px",
-                                  color: "#475569",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {u.branch_name}
-                              </td>
-                              {dBlock.map((d) => {
-                                const val =
-                                  u.dailyMap?.[d.key]?.[matrixMetric] || 0;
-                                return (
+                                {leftCols.map((col) => (
                                   <td
-                                    key={`pdf-uc-${u.id}-${d.key}`}
+                                    key={`td-${col.key}`}
                                     style={{
-                                      padding: "4px 3px",
-                                      textAlign: "right",
-                                      color:
-                                        val > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
-                                      fontWeight: val > 0 ? 700 : 400,
+                                      padding: "4px 4px",
+                                      textAlign: col.align || "left",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                      ...col.cellStyle,
                                     }}
                                   >
-                                    {val > 0 ? formatINR(val) : "–"}
+                                    {col.render(rec)}
                                   </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "4px 4px",
-                                  textAlign: "right",
-                                  fontWeight: 800,
-                                  color: activeMetricConfig.color,
-                                }}
-                              >
-                                {formatINR(u[matrixMetric] || 0)}
-                              </td>
-                            </tr>
-                          ))}
+                                ))}
+                                {dBlock.map((d) => {
+                                  const val = rec.dailyMap?.[d.key] || 0;
+                                  return (
+                                    <td
+                                      key={`td-${sectionKey}-${rec.key}-${d.key}`}
+                                      style={{
+                                        padding: "4px 3px",
+                                        textAlign: "right",
+                                        whiteSpace: "nowrap",
+                                        color: val > 0 ? accent : "#94a3b8",
+                                        fontWeight: val > 0 ? 700 : 400,
+                                      }}
+                                    >
+                                      {val > 0 ? formatINR(val) : "–"}
+                                    </td>
+                                  );
+                                })}
+                                <td
+                                  style={{
+                                    padding: "4px 4px",
+                                    textAlign: "right",
+                                    whiteSpace: "nowrap",
+                                    fontWeight: 800,
+                                    color:
+                                      rowBlockTotal > 0 ? accent : "#94a3b8",
+                                  }}
+                                >
+                                  {rowBlockTotal > 0
+                                    ? formatINR(rowBlockTotal)
+                                    : "–"}
+                                </td>
+                              </tr>
+                            );
+                          })}
 
-                          {isLastUserDateChunk && (
-                            <tr
+                          <tr
+                            style={{
+                              background: "#f5f3ff",
+                              borderTop: `1.5px solid ${accent}`,
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              colSpan={leftCols.length}
                               style={{
-                                background: "#f5f3ff",
-                                borderTop: "2px solid #4f46e5",
-                                fontWeight: 800,
+                                padding: "4.5px 4px",
+                                color: "#1e1b4b",
                               }}
                             >
-                              <td
-                                colSpan={3}
-                                style={{
-                                  padding: "5px 4px",
-                                  color: "#1e1b4b",
-                                }}
-                              >
-                                GRAND TOTAL
-                              </td>
-                              {dBlock.map((d) => {
-                                const sumVal = usersList.reduce(
-                                  (s, usr) =>
-                                    s +
-                                    (usr.dailyMap?.[d.key]?.[matrixMetric] ||
-                                      0),
-                                  0,
-                                );
-                                return (
-                                  <td
-                                    key={`pdf-us-${d.key}`}
-                                    style={{
-                                      padding: "5px 3px",
-                                      textAlign: "right",
-                                      color:
-                                        sumVal > 0
-                                          ? activeMetricConfig.color
-                                          : "#94a3b8",
-                                    }}
-                                  >
-                                    {sumVal > 0 ? formatINR(sumVal) : "–"}
-                                  </td>
-                                );
-                              })}
-                              <td
-                                style={{
-                                  padding: "5px 4px",
-                                  textAlign: "right",
-                                  color: activeMetricConfig.color,
-                                }}
-                              >
-                                {formatINR(
-                                  usersList.reduce(
-                                    (s, usr) => s + (usr[matrixMetric] || 0),
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                            </tr>
-                          )}
+                              GRAND TOTAL
+                            </td>
+                            {dBlock.map((d) => {
+                              const sumVal = periodTotalsMap?.[d.key] || 0;
+                              return (
+                                <td
+                                  key={`tot-${sectionKey}-${d.key}`}
+                                  style={{
+                                    padding: "4.5px 3px",
+                                    textAlign: "right",
+                                    whiteSpace: "nowrap",
+                                    color: sumVal > 0 ? accent : "#94a3b8",
+                                  }}
+                                >
+                                  {sumVal > 0 ? formatINR(sumVal) : "–"}
+                                </td>
+                              );
+                            })}
+                            <td
+                              style={{
+                                padding: "4.5px 4px",
+                                textAlign: "right",
+                                whiteSpace: "nowrap",
+                                color: blockTotalAmt > 0 ? accent : "#94a3b8",
+                              }}
+                            >
+                              {blockTotalAmt > 0
+                                ? formatINR(blockTotalAmt)
+                                : "–"}
+                            </td>
+                          </tr>
                         </tbody>
                       </table>
+                    </div>
+                  ),
+                });
+              });
+
+              const packedPages = [];
+              let currentBlocks = [];
+              let currentHeight = 0;
+
+              metricBlocks.forEach((blk) => {
+                if (
+                  currentBlocks.length > 0 &&
+                  currentHeight + blk.estHeight > MAX_PAGE_BLOCKS_HEIGHT
+                ) {
+                  packedPages.push(currentBlocks);
+                  currentBlocks = [blk];
+                  currentHeight = blk.estHeight;
+                } else {
+                  currentBlocks.push(blk);
+                  currentHeight += blk.estHeight;
+                }
+              });
+              if (currentBlocks.length > 0) {
+                packedPages.push(currentBlocks);
+              }
+              if (packedPages.length === 0) {
+                packedPages.push([]);
+              }
+
+              packedPages.forEach((pageBlocks, pageIdx) => {
+                const pageStart = pageBlocks[0]?.startLabel || "";
+                const pageEnd =
+                  pageBlocks[pageBlocks.length - 1]?.endLabel || pageStart;
+                const pageRange = pageStart
+                  ? pageEnd && pageEnd !== pageStart
+                    ? `${pageStart} to ${pageEnd}`
+                    : pageStart
+                  : "";
+
+                pdfPages.push(
+                  <div
+                    key={`pdf-${sectionKey}-p${pageIdx}`}
+                    className="accounts_pdf_page"
+                    style={PDF_PAGE_STYLE}
+                  >
+                    <div>
+                      {renderPdfSectionHeader(
+                        `${sectionTitle}${
+                          packedPages.length > 1
+                            ? ` • (${pageIdx + 1}/${packedPages.length})`
+                            : ""
+                        }`,
+                        `${isMonthWise ? "Monthly" : "Weekly (Sun–Sat)"} Breakdown${pageRange ? ` (${pageRange})` : ""}`,
+                        accent,
+                      )}
+                      {pageBlocks.map((b) => b.element)}
                     </div>
                   </div>,
                 );
               });
+            };
+
+            const buildPdfPaymentSummaryBlock = ({
+              title,
+              accent,
+              isBankView,
+              records,
+              grandTotal,
+              periodTotalsMap,
+            }) => {
+              const datesList = parsedData.dailySummary || [];
+              const datesLen = datesList.length;
+              let overallPeakVal = 0;
+              let overallPeakDate = "—";
+              datesList.forEach((d) => {
+                const pv = Number(periodTotalsMap?.[d.key]) || 0;
+                if (pv > overallPeakVal) {
+                  overallPeakVal = pv;
+                  overallPeakDate = d.shortDate || d.displayDate || "—";
+                }
+              });
+
+              return (
+                <div style={{ marginBottom: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "4px 8px",
+                      marginBottom: 4,
+                      borderRadius: 4,
+                      background: `${accent}12`,
+                      borderLeft: `3px solid ${accent}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        color: accent,
+                        letterSpacing: "0.02em",
+                      }}
+                    >
+                      {title}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        fontWeight: 700,
+                        color: "#334155",
+                      }}
+                    >
+                      {(records || []).length} {isBankView ? "Banks" : "Modes"}{" "}
+                      • {formatINR(grandTotal)}
+                    </span>
+                  </div>
+
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      fontSize: 8.5,
+                      tableLayout: "fixed",
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ background: accent, color: "#ffffff" }}>
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "26px",
+                          }}
+                        >
+                          #
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "left",
+                            width: isBankView ? "148px" : "180px",
+                          }}
+                        >
+                          {isBankView ? "Bank / Sub-Channel" : "Payment Mode"}
+                        </th>
+                        {isBankView && (
+                          <th
+                            style={{
+                              padding: "4px 4px",
+                              textAlign: "left",
+                              width: "74px",
+                            }}
+                          >
+                            Mode
+                          </th>
+                        )}
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "52px",
+                          }}
+                        >
+                          Share
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            width: "72px",
+                          }}
+                        >
+                          {isMonthWise ? "Active Mos" : "Active Days"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "86px",
+                          }}
+                        >
+                          {isMonthWise ? "Monthly Avg" : "Daily Avg"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "102px",
+                          }}
+                        >
+                          {isMonthWise ? "Peak Month" : "Peak Day"}
+                        </th>
+                        <th
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            width: "92px",
+                          }}
+                        >
+                          Total
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(records || []).map((rec, idx) => {
+                        let activeCount = 0;
+                        let peakAmt = 0;
+                        let peakLbl = "—";
+                        datesList.forEach((d) => {
+                          const v = Number(rec.dailyMap?.[d.key]) || 0;
+                          if (v > 0) {
+                            activeCount += 1;
+                            if (v > peakAmt) {
+                              peakAmt = v;
+                              peakLbl = d.shortDate || d.displayDate || "—";
+                            }
+                          }
+                        });
+                        const amt = Number(rec.amount) || 0;
+                        const avgAmt = datesLen > 0 ? amt / datesLen : 0;
+
+                        return (
+                          <tr
+                            key={`pdf-sum-${title}-${rec.key || idx}`}
+                            style={{
+                              background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                              borderBottom: "1px solid #e2e8f0",
+                            }}
+                          >
+                            <td
+                              style={{
+                                padding: "3.5px 4px",
+                                textAlign: "center",
+                                color: "#64748b",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {idx + 1}
+                            </td>
+                            <td
+                              style={{
+                                padding: "3.5px 5px",
+                                fontWeight: 700,
+                                color: "#0f172a",
+                              }}
+                            >
+                              {rec.name}
+                            </td>
+                            {isBankView && (
+                              <td
+                                style={{
+                                  padding: "3.5px 4px",
+                                  color: "#475569",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {rec.parent}
+                              </td>
+                            )}
+                            <td
+                              style={{
+                                padding: "3.5px 4px",
+                                textAlign: "center",
+                                color: amt > 0 ? accent : "#94a3b8",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {rec.share}%
+                            </td>
+                            <td
+                              style={{
+                                padding: "3.5px 4px",
+                                textAlign: "center",
+                                color: activeCount > 0 ? "#334155" : "#94a3b8",
+                              }}
+                            >
+                              {activeCount} / {datesLen}
+                            </td>
+                            <td
+                              style={{
+                                padding: "3.5px 5px",
+                                textAlign: "right",
+                                color: avgAmt > 0 ? "#475569" : "#94a3b8",
+                              }}
+                            >
+                              {avgAmt > 0 ? formatINR(avgAmt) : "–"}
+                            </td>
+                            <td
+                              style={{
+                                padding: "3.5px 5px",
+                                textAlign: "right",
+                                color: peakAmt > 0 ? "#0f172a" : "#94a3b8",
+                              }}
+                            >
+                              {peakAmt > 0
+                                ? `${formatINR(peakAmt)} (${peakLbl})`
+                                : "–"}
+                            </td>
+                            <td
+                              style={{
+                                padding: "3.5px 5px",
+                                textAlign: "right",
+                                fontWeight: 800,
+                                color: amt > 0 ? accent : "#94a3b8",
+                              }}
+                            >
+                              {amt > 0 ? formatINR(amt) : "–"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr
+                        style={{
+                          background: "#f1f5f9",
+                          borderTop: `1.5px solid ${accent}`,
+                          fontWeight: 800,
+                        }}
+                      >
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          Σ
+                        </td>
+                        <td
+                          colSpan={isBankView ? 2 : 1}
+                          style={{ padding: "4px 5px", color: "#0f172a" }}
+                        >
+                          ALL {isBankView ? "BANKS" : "MODES"} (
+                          {(records || []).length})
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          {grandTotal > 0 ? "100.0%" : "0.0%"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            color: "#334155",
+                          }}
+                        >
+                          {datesLen} {isMonthWise ? "Mos" : "Days"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: "#334155",
+                          }}
+                        >
+                          {datesLen > 0 && grandTotal > 0
+                            ? formatINR(grandTotal / datesLen)
+                            : "–"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: "#0f172a",
+                          }}
+                        >
+                          {overallPeakVal > 0
+                            ? `${formatINR(overallPeakVal)} (${overallPeakDate})`
+                            : "–"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "4px 5px",
+                            textAlign: "right",
+                            color: accent,
+                          }}
+                        >
+                          {grandTotal > 0 ? formatINR(grandTotal) : "–"}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              );
+            };
+
+            pdfPages.push(
+              <div
+                key="pdf-payment-summary"
+                className="accounts_pdf_page"
+                style={PDF_PAGE_STYLE}
+              >
+                <div>
+                  {renderPdfSectionHeader(
+                    "PAYMENT MODES & BANKS — SUMMARY",
+                    "Overall Settlement Summary, Share, Averages & Peak Activity",
+                    "#4f46e5",
+                  )}
+                  {buildPdfPaymentSummaryBlock({
+                    title: "PAYMENT MODES SUMMARY",
+                    accent: "#4f46e5",
+                    isBankView: false,
+                    records: parsedData.paymentModes || [],
+                    grandTotal: parsedData.totalPaymentModesAmount || 0,
+                    periodTotalsMap: parsedData.paymentModePeriodTotals || {},
+                  })}
+                  {buildPdfPaymentSummaryBlock({
+                    title: "PAYMENT BANKS SUMMARY",
+                    accent: "#059669",
+                    isBankView: true,
+                    records: parsedData.subPaymentBanks || [],
+                    grandTotal: parsedData.totalSubBanksAmount || 0,
+                    periodTotalsMap: parsedData.paymentBankPeriodTotals || {},
+                  })}
+                </div>
+              </div>,
+            );
+
+            appendPaymentMatrixPdfPages({
+              sectionKey: "pay-modes-dw",
+              sectionTitle: `PAYMENT MODES — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#4f46e5",
+              blockLabel: "PAYMENT MODES",
+              records: parsedData.paymentModes || [],
+              periodTotalsMap: parsedData.paymentModePeriodTotals || {},
+              dateColWidth: "66px",
+              totalColWidth: "74px",
+              leftCols: [
+                {
+                  key: "name",
+                  label: "Payment Mode",
+                  width: "120px",
+                  cellStyle: { fontWeight: 700, color: "#0f172a" },
+                  render: (m) => m.name,
+                },
+                {
+                  key: "share",
+                  label: "Share",
+                  width: "44px",
+                  align: "center",
+                  cellStyle: { color: "#475569" },
+                  render: (m) => `${m.share}%`,
+                },
+              ],
+            });
+
+            appendPaymentMatrixPdfPages({
+              sectionKey: "pay-banks-dw",
+              sectionTitle: `PAYMENT BANKS — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}`,
+              accent: "#059669",
+              blockLabel: "PAYMENT BANKS",
+              records: parsedData.subPaymentBanks || [],
+              periodTotalsMap: parsedData.paymentBankPeriodTotals || {},
+              dateColWidth: "62px",
+              totalColWidth: "72px",
+              leftCols: [
+                {
+                  key: "name",
+                  label: "Bank / Sub-Channel",
+                  width: "112px",
+                  cellStyle: { fontWeight: 700, color: "#0f172a" },
+                  render: (b) => b.name,
+                },
+                {
+                  key: "parent",
+                  label: "Mode",
+                  width: "56px",
+                  cellStyle: { color: "#475569" },
+                  render: (b) => b.parent,
+                },
+                {
+                  key: "share",
+                  label: "Share",
+                  width: "42px",
+                  align: "center",
+                  cellStyle: { color: "#475569" },
+                  render: (b) => `${b.share}%`,
+                },
+              ],
             });
 
             const totalPdfPages = pdfPages.length;

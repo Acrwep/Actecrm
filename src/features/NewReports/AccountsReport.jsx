@@ -9,6 +9,7 @@ import {
   Skeleton,
   Dropdown,
   Switch,
+  message,
 } from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
@@ -18,9 +19,8 @@ import {
   getAccountsReportsCounts,
 } from "../ApiService/action";
 import dayjs from "dayjs";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
 import * as XLSX from "xlsx";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
 import {
   FiArrowLeft,
   FiArrowUp,
@@ -34,10 +34,12 @@ import {
   FiAlertOctagon,
   FiCheckCircle,
   FiBarChart2,
+  FiCreditCard,
+  FiLayers,
 } from "react-icons/fi";
 import AccountsDetailsReport from "./AccountsDetailsReport";
 import { FaRupeeSign } from "react-icons/fa";
-import { LuIndianRupee, LuRefreshCw } from "react-icons/lu";
+import { LuIndianRupee, LuRefreshCw, LuLandmark } from "react-icons/lu";
 import {
   HiOutlineClipboardDocumentCheck,
   HiOutlineSparkles,
@@ -53,6 +55,36 @@ import CommonMultiSelectField from "../Common/CommonMultiSelectField";
 import moment from "moment";
 import { useSelector } from "react-redux";
 import CommonSelectField from "../Common/CommonSelectField";
+
+const PAYMENT_MODE_CONFIG = [
+  { id: 1, key: "cash", name: "Cash", color: "#059669" },
+  { id: 12, key: "card_pos", name: "Card (POS)", color: "#0891b2" },
+  { id: 4, key: "upi", name: "UPI", color: "#0284c7" },
+  { id: 5, key: "razorPay", name: "Razorpay", color: "#4f46e5" },
+  { id: 13, key: "bank", name: "Bank", color: "#7c3aed" },
+];
+
+const SUB_PAYMENT_BANK_CONFIG = [
+  { key: "razorPay_upi", name: "Razorpay UPI", parent: "UPI" },
+  { key: "razorPay", name: "Razorpay", parent: "Razorpay" },
+  { key: "sbi_gpay", name: "SBI GPay", parent: "UPI" },
+  { key: "kotak_blr", name: "Kotak BLR", parent: "Bank" },
+  { key: "cash", name: "Cash", parent: "Cash" },
+  { key: "sbi_blr", name: "SBI BLR", parent: "Bank" },
+  { key: "hdfc", name: "HDFC Bank", parent: "Bank" },
+  { key: "sbi_pos", name: "SBI POS", parent: "POS" },
+  { key: "razorPay_pos", name: "Razorpay POS", parent: "POS" },
+  { key: "bandhan", name: "Bandhan Bank", parent: "Bank" },
+  { key: "sbi", name: "SBI Bank", parent: "Bank" },
+  { key: "bandhan_blr", name: "Bandhan BLR", parent: "Bank" },
+];
+
+const formatFallbackPaymentLabel = (rawKey) =>
+  String(rawKey || "")
+    .replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
 
 const USER_PROGRESS_BAR_COLOR = "rgb(2, 132, 199)";
 
@@ -657,9 +689,9 @@ function AccountsReportSkeleton() {
     },
     {
       title: "Collection Summary & Regional Distribution",
-      icon: <FaRupeeSign style={{ color: "#059669" }} size={18} />,
-      badgeBg: "#ecfdf5",
-      badgeColor: "#059669",
+      icon: <FaRupeeSign style={{ color: "#c026d3" }} size={18} />,
+      badgeBg: "#fdf4ff",
+      badgeColor: "#c026d3",
     },
     {
       title: "Pending Payment Summary & Regional Distribution",
@@ -736,6 +768,152 @@ function AccountsReportSkeleton() {
             </div>
           </Col>
         ))}
+      </Row>
+
+      {/* Section 8 Skeleton: Payment Mode & Bank Breakdown (2 Panels) */}
+      <div className="presales_section_header" style={{ marginTop: 28 }}>
+        <h2 className="presales_section_title">
+          <FiLayers style={{ color: "#6366f1" }} size={17} /> Payment Mode &
+          Bank Breakdown
+        </h2>
+        <span className="presales_section_title_badge">
+          Mode & Bank Settlement Analytics
+        </span>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <div className="presales_panel_card">
+            <div className="presales_panel_header">
+              <div className="presales_panel_title_box">
+                <Skeleton.Avatar
+                  active
+                  size={32}
+                  shape="square"
+                  style={{ borderRadius: 8 }}
+                />
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 4 }}
+                >
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: 115, height: 14 }}
+                  />
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: 195, height: 11 }}
+                  />
+                </div>
+              </div>
+              <Skeleton.Button
+                active
+                size="small"
+                style={{ width: 80, height: 20, borderRadius: 12 }}
+              />
+            </div>
+
+            <div
+              className="presales_panel_body"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+                paddingTop: 6,
+              }}
+            >
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div
+                  key={i}
+                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <Skeleton.Avatar active size={7} shape="circle" />
+                      <Skeleton.Input
+                        active
+                        size="small"
+                        style={{ width: 95, height: 12 }}
+                      />
+                    </div>
+                    <Skeleton.Input
+                      active
+                      size="small"
+                      style={{ width: 70, height: 12 }}
+                    />
+                  </div>
+                  <Skeleton.Button
+                    active
+                    size="small"
+                    style={{ width: "100%", height: 6, borderRadius: 3 }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </Col>
+
+        <Col xs={24} lg={12}>
+          <div className="presales_panel_card">
+            <div className="presales_panel_header">
+              <div className="presales_panel_title_box">
+                <Skeleton.Avatar
+                  active
+                  size={32}
+                  shape="square"
+                  style={{ borderRadius: 8 }}
+                />
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 4 }}
+                >
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: 120, height: 14 }}
+                  />
+                  <Skeleton.Input
+                    active
+                    size="small"
+                    style={{ width: 205, height: 11 }}
+                  />
+                </div>
+              </div>
+              <Skeleton.Button
+                active
+                size="small"
+                style={{ width: 85, height: 20, borderRadius: 12 }}
+              />
+            </div>
+
+            <div className="presales_panel_body">
+              <div className="presales_subsource_grid">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                  <div key={i} className="presales_subsource_row">
+                    <Skeleton.Input
+                      active
+                      size="small"
+                      style={{ width: 115, height: 13 }}
+                    />
+                    <Skeleton.Button
+                      active
+                      size="small"
+                      style={{ width: 80, height: 20, borderRadius: 12 }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Col>
       </Row>
     </div>
   );
@@ -830,7 +1008,7 @@ function AccountsRegionalSection({
                       )}
                     </div>
 
-                    {/* Sale Volume Average & Customer Count Row */}
+                    {/* Sale Volume Average & Admission Count Row */}
                     {hasSaleVolumeMeta && (
                       <div
                         style={{
@@ -855,7 +1033,7 @@ function AccountsRegionalSection({
                             borderRadius: "12px",
                             border: "1px solid #ede9fe",
                           }}
-                          title={`Average per customer: ₹${Math.round(Number(card.avgAmount || 0)).toLocaleString("en-IN")}`}
+                          title={`Average per admission: ₹${Math.round(Number(card.avgAmount || 0)).toLocaleString("en-IN")}`}
                         >
                           <HiOutlineSparkles
                             size={11}
@@ -874,12 +1052,12 @@ function AccountsRegionalSection({
                             fontWeight: 600,
                             color: "#64748b",
                           }}
-                          title={`Total Customer Count: ${card.customerCount}`}
+                          title={`Total Admission Count: ${card.customerCount}`}
                         >
                           {Number(card.customerCount || 0).toLocaleString(
                             "en-IN",
                           )}{" "}
-                          customers
+                          admissions
                         </span>
                       </div>
                     )}
@@ -1063,33 +1241,83 @@ function AccountsPdfExportTemplate({
     selectedRegionId == 3 || String(selectedRegionId).toLowerCase() === "hub";
   const isBranchMode = Boolean(selectedRegionId && !isSelectedRegHub);
 
-  let selectedRegionName = "";
-  let selectedBranchName = "";
-  if (selectedRegionId) {
-    const regObj = regionOptions.find(
-      (r) =>
-        String(r.value || r.region_id || r.id) === String(selectedRegionId),
-    );
-    selectedRegionName =
-      regObj?.label ||
-      regObj?.region ||
-      (selectedRegionId == 3 ? "Hub" : `Region ${selectedRegionId}`);
-  }
-  if (selectedBranchId) {
-    const brObj = filterBranchOptions.find(
-      (b) =>
-        String(b.value || b.branch_id || b.id) === String(selectedBranchId),
-    );
-    selectedBranchName =
-      brObj?.label || brObj?.branch_name || `Branch ${selectedBranchId}`;
-  }
+  const normalizeFilterId = (val) => {
+    if (val === null || val === undefined) return "";
+    const trimmed = String(val).trim();
+    return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+  };
+  const activeRegionVal = normalizeFilterId(selectedRegionId);
+  const activeBranchVal = normalizeFilterId(selectedBranchId);
 
-  let filterBadgeText = "All Regions & Hub";
-  if (selectedRegionName && selectedBranchName) {
-    filterBadgeText = `Region: ${selectedRegionName} | Branch: ${selectedBranchName}`;
-  } else if (selectedRegionName) {
-    filterBadgeText = `Region: ${selectedRegionName}`;
-  }
+  const reportRegionTree =
+    reportData?.sale_volume_new?.user_customer_counts ||
+    reportData?.total_collection_new?.user_customer_counts ||
+    reportData?.collection_new?.user_customer_counts ||
+    reportData?.accounts_region_reports ||
+    [];
+
+  const matchedRegionObj = activeRegionVal
+    ? (regionOptions || []).find(
+        (r) =>
+          String(r?.id ?? r?.region_id ?? r?.value ?? "").trim() ===
+            activeRegionVal ||
+          String(r?.name ?? r?.region_name ?? r?.label ?? r?.region ?? "")
+            .toLowerCase()
+            .trim() === activeRegionVal.toLowerCase(),
+      )
+    : null;
+  const fallbackRegionObj =
+    activeRegionVal && !matchedRegionObj
+      ? reportRegionTree.find(
+          (r) =>
+            String(r?.region_id ?? r?.id ?? "").trim() === activeRegionVal ||
+            String(r?.region ?? r?.region_name ?? "")
+              .toLowerCase()
+              .trim() === activeRegionVal.toLowerCase(),
+        )
+      : null;
+  const pdfRegionLabel = activeRegionVal
+    ? matchedRegionObj?.name ||
+      matchedRegionObj?.region_name ||
+      matchedRegionObj?.label ||
+      matchedRegionObj?.region ||
+      fallbackRegionObj?.region ||
+      fallbackRegionObj?.region_name ||
+      "All"
+    : "All";
+
+  const allReportBranches = reportRegionTree.flatMap((r) => r?.branches || []);
+  const matchedBranchObj = activeBranchVal
+    ? (filterBranchOptions || []).find(
+        (b) =>
+          String(b?.id ?? b?.branch_id ?? b?.value ?? "").trim() ===
+            activeBranchVal ||
+          String(b?.name ?? b?.branch_name ?? b?.label ?? "")
+            .toLowerCase()
+            .trim() === activeBranchVal.toLowerCase(),
+      )
+    : null;
+  const fallbackBranchObj =
+    activeBranchVal && !matchedBranchObj
+      ? allReportBranches.find(
+          (b) =>
+            String(b?.branch_id ?? b?.id ?? "").trim() === activeBranchVal ||
+            String(b?.branch_name ?? b?.name ?? "")
+              .toLowerCase()
+              .trim() === activeBranchVal.toLowerCase(),
+        )
+      : null;
+  const pdfBranchLabel = activeBranchVal
+    ? matchedBranchObj?.name ||
+      matchedBranchObj?.branch_name ||
+      matchedBranchObj?.label ||
+      fallbackBranchObj?.branch_name ||
+      fallbackBranchObj?.name ||
+      "All"
+    : "All";
+
+  const selectedRegionName = pdfRegionLabel !== "All" ? pdfRegionLabel : "";
+  const selectedBranchName = pdfBranchLabel !== "All" ? pdfBranchLabel : "";
 
   const formatDivisionHeading = (rawTitle, cardId = "") => {
     const clean = stripDivNum(rawTitle);
@@ -1098,6 +1326,12 @@ function AccountsPdfExportTemplate({
       return `${selectedRegionName.toUpperCase()} — ${clean}`;
     }
     return clean;
+  };
+
+  const getPdfMetricColor = (metricKey, fallbackColor) => {
+    if (metricKey === "collection") return "#c026d3";
+    if (metricKey === "total_collection") return "#059669";
+    return fallbackColor;
   };
 
   // Build data for all 6 metric sections using existing screen builders
@@ -1110,14 +1344,16 @@ function AccountsPdfExportTemplate({
             ? `${sec.title} Summary — ${selectedRegionName}`
             : `Branch-Wise ${sec.title} Summary — ${selectedRegionName}`
           : `${sec.title} Summary & Regional Distribution`;
+    const pdfThemeColor = getPdfMetricColor(sec.metricKey, sec.themeColor);
     const cards = buildRegionalCardsData(
       sec.metricKey,
       sec.totalAmount,
-      sec.themeColor,
+      pdfThemeColor,
       sec.newKey,
     );
     return {
       ...sec,
+      pdfThemeColor,
       sectionTitle,
       cards,
     };
@@ -1179,6 +1415,7 @@ function AccountsPdfExportTemplate({
             rawName: u.name,
             regionName: userBranchMap[key] || getRegionName(u.name, u.id),
             sale_volume: 0,
+            customer_count: 0,
             collection: 0,
             pending_payment: 0,
             new_payment: 0,
@@ -1187,6 +1424,9 @@ function AccountsPdfExportTemplate({
           };
         }
         masterUsersMap[key][mKey] += Math.round(Number(u.count || 0));
+        if (mKey === "sale_volume") {
+          masterUsersMap[key].customer_count += Number(u.customer_count || 0);
+        }
       });
     });
   });
@@ -1199,6 +1439,10 @@ function AccountsPdfExportTemplate({
 
   const totalSaleVolume = masterUsersList.reduce(
     (sum, u) => sum + (u.sale_volume || 0),
+    0,
+  );
+  const totalAdmissions = masterUsersList.reduce(
+    (sum, u) => sum + (u.customer_count || 0),
     0,
   );
   const totalCollection = masterUsersList.reduce(
@@ -1258,7 +1502,7 @@ function AccountsPdfExportTemplate({
     flexDirection: "column",
     justifyContent: "space-between",
     fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
     color: "#0f172a",
   };
 
@@ -1271,28 +1515,52 @@ function AccountsPdfExportTemplate({
       style={{
         display: "flex",
         justifyContent: "space-between",
-        alignItems: "flex-end",
+        alignItems: "center",
         borderBottom: `2px solid ${accentColor}`,
-        paddingBottom: 8,
-        marginBottom: 14,
+        paddingBottom: 7,
+        marginBottom: 12,
       }}
     >
-      <div>
-        <h2
+      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+        <img
+          src="/crm.png"
+          alt="ACTE CRM"
           style={{
-            margin: 0,
-            fontSize: 16,
-            fontWeight: 800,
-            color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+            width: 28,
+            height: 28,
+            objectFit: "contain",
+            flexShrink: 0,
           }}
-        >
-          {title}
-        </h2>
-        {subtitle && (
-          <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-            {subtitle}
+        />
+        <div>
+          <div
+            style={{
+              fontSize: 8.5,
+              fontWeight: 800,
+              color: "#1e3a8a",
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              marginBottom: 1,
+            }}
+          >
+            ACTE CRM Report
           </div>
-        )}
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 15,
+              fontWeight: 800,
+              color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+            }}
+          >
+            {title}
+          </h2>
+          {subtitle && (
+            <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 1 }}>
+              {subtitle}
+            </div>
+          )}
+        </div>
       </div>
       <div
         style={{
@@ -1305,8 +1573,11 @@ function AccountsPdfExportTemplate({
         <div style={{ fontWeight: 700, color: "#4f46e5" }}>
           {dateRangeDisplay}
         </div>
-        <div>
-          Conv. Fees: {convenienceFeesType} • {filterBadgeText}
+        <div style={{ marginTop: "2px" }}>
+          Conv. Fees: {convenienceFeesType}
+        </div>
+        <div style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}>
+          Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
         </div>
       </div>
     </div>
@@ -1337,31 +1608,56 @@ function AccountsPdfExportTemplate({
   // PAGE 1: Executive Overview (4 KPI Cards + 6-Metric Summary + Regional Totals)
   // ---------------------------------------------------------------------------
   pagesList.push(
-    <div key="pdf-overview" className="accounts-pdf-page" style={PAGE_STYLE}>
+    <div key="pdf-overview" className="accounts_pdf_page" style={PAGE_STYLE}>
       <div>
         {/* Main Header (exact Page 1 style of AccountsDetailsReport) */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
             borderBottom: "2px solid #4f46e5",
-            paddingBottom: 10,
-            marginBottom: 14,
+            paddingBottom: 9,
+            marginBottom: 12,
           }}
         >
-          <div>
-            <h2
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <img
+              src="/crm.png"
+              alt="ACTE CRM"
               style={{
-                margin: 0,
-                fontSize: 18,
-                fontWeight: 800,
-                color: "#1e1b4b",
+                width: 36,
+                height: 36,
+                objectFit: "contain",
+                flexShrink: 0,
               }}
-            >
-              ACCOUNTS SUMMARY REPORT
-            </h2>
-            <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-              Executive Financial Performance & Regional Summary
+            />
+            <div>
+              <div
+                style={{
+                  fontSize: 9,
+                  fontWeight: 800,
+                  color: "#1e3a8a",
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  marginBottom: 1,
+                }}
+              >
+                ACTE CRM Report
+              </div>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: 17,
+                  fontWeight: 800,
+                  color: "#1e1b4b",
+                }}
+              >
+                ACCOUNTS SUMMARY REPORT
+              </h2>
+              <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 1 }}>
+                Executive Financial Performance & Regional Summary
+              </div>
             </div>
           </div>
           <div
@@ -1369,24 +1665,28 @@ function AccountsPdfExportTemplate({
               textAlign: "right",
               fontSize: 10.5,
               color: "#475569",
+              lineHeight: 1.4,
             }}
           >
             <div style={{ fontWeight: 700, color: "#4f46e5" }}>
               {dateRangeDisplay}
             </div>
-            <div>
-              Conv. Fees: {convenienceFeesType} • {filterBadgeText}
+            <div style={{ marginTop: "2px" }}>
+              Conv. Fees: {convenienceFeesType}
+            </div>
+            <div style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}>
+              Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
             </div>
           </div>
         </div>
 
-        {/* 4 KPI Cards (exact match to AccountsDetailsReport Page 1) */}
+        {/* 6 KPI Cards (exact match to AccountsDetailsReport Page 1) */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
-            marginBottom: 16,
+            gridTemplateColumns: "repeat(6, 1fr)",
+            gap: 6,
+            marginBottom: 13,
           }}
         >
           {[
@@ -1399,14 +1699,26 @@ function AccountsPdfExportTemplate({
             {
               label: "COLLECTION",
               val: formatPdfINR(sectionsData[1]?.totalAmount),
-              color: "#059669",
-              bg: "#ecfdf5",
+              color: "#c026d3",
+              bg: "#fdf4ff",
             },
             {
               label: "PENDING PAYMENT",
               val: formatPdfINR(sectionsData[2]?.totalAmount),
               color: "#dc2626",
               bg: "#fef2f2",
+            },
+            {
+              label: "NEW PAYMENT",
+              val: formatPdfINR(sectionsData[3]?.totalAmount),
+              color: "#0284c7",
+              bg: "#e0f2fe",
+            },
+            {
+              label: "RE-PAYMENT",
+              val: formatPdfINR(sectionsData[4]?.totalAmount),
+              color: "#ea580c",
+              bg: "#fff7ed",
             },
             {
               label: "TOTAL COLLECTION",
@@ -1419,26 +1731,28 @@ function AccountsPdfExportTemplate({
               key={k.label}
               style={{
                 background: k.bg,
-                padding: "8px 10px",
+                padding: "7px 8px",
                 borderRadius: 6,
                 border: "1px solid #e2e8f0",
               }}
             >
               <div
                 style={{
-                  fontSize: 8.5,
+                  fontSize: 7.5,
                   fontWeight: 700,
                   color: "#475569",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {k.label}
               </div>
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: 11.5,
                   fontWeight: 800,
                   color: k.color,
                   marginTop: 2,
+                  whiteSpace: "nowrap",
                 }}
               >
                 {k.val}
@@ -1464,7 +1778,7 @@ function AccountsPdfExportTemplate({
             borderCollapse: "collapse",
             fontSize: 9,
             tableLayout: "fixed",
-            marginBottom: 18,
+            marginBottom: 14,
           }}
         >
           <thead>
@@ -1483,18 +1797,18 @@ function AccountsPdfExportTemplate({
                 style={{
                   padding: "6px 6px",
                   textAlign: "center",
-                  width: "20%",
+                  width: "22%",
                 }}
               >
                 Rate / Benchmark
               </th>
               <th
-                style={{ padding: "6px 6px", textAlign: "left", width: "16%" }}
+                style={{ padding: "6px 6px", textAlign: "left", width: "22%" }}
               >
                 Top Performer
               </th>
               <th
-                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+                style={{ padding: "6px 6px", textAlign: "right", width: "14%" }}
               >
                 Top Amount
               </th>
@@ -1514,14 +1828,14 @@ function AccountsPdfExportTemplate({
                     borderBottom: "1px solid #e2e8f0",
                   }}
                 >
-                  <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  <td style={{ padding: "5px 6px", fontWeight: 700 }}>
                     {sec.title}
                   </td>
                   <td
                     style={{
-                      padding: "6px 6px",
+                      padding: "5px 6px",
                       textAlign: "right",
-                      color: sec.themeColor,
+                      color: sec.pdfThemeColor,
                       fontWeight: 700,
                     }}
                   >
@@ -1529,7 +1843,7 @@ function AccountsPdfExportTemplate({
                   </td>
                   <td
                     style={{
-                      padding: "6px 6px",
+                      padding: "5px 6px",
                       textAlign: "center",
                       color: "#475569",
                     }}
@@ -1538,7 +1852,7 @@ function AccountsPdfExportTemplate({
                   </td>
                   <td
                     style={{
-                      padding: "6px 6px",
+                      padding: "5px 6px",
                       color: "#1e293b",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -1549,7 +1863,7 @@ function AccountsPdfExportTemplate({
                   </td>
                   <td
                     style={{
-                      padding: "6px 6px",
+                      padding: "5px 6px",
                       textAlign: "right",
                       fontWeight: 600,
                     }}
@@ -1593,7 +1907,7 @@ function AccountsPdfExportTemplate({
               <th
                 style={{ padding: "6px 6px", textAlign: "center", width: "7%" }}
               >
-                Cust
+                Adm.
               </th>
               <th
                 style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
@@ -1670,7 +1984,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "5px 6px",
                     textAlign: "right",
-                    color: "#059669",
+                    color: "#c026d3",
                   }}
                 >
                   {formatPdfINR(row.collection)}
@@ -1694,7 +2008,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "5px 6px",
                     textAlign: "right",
-                    color: "#7c3aed",
+                    color: "#059669",
                     fontWeight: 700,
                   }}
                 >
@@ -1746,6 +2060,10 @@ function AccountsPdfExportTemplate({
       const tableHeading = formatDivisionHeading(divCard.title, divCard.id);
       const divTotal = Math.round(Number(divCard.totalAmount || 0));
       const divUsers = divCard.users || [];
+      const divAdmCount = Number(
+        divCard.customerCount ??
+          divUsers.reduce((sum, u) => sum + (Number(u.customer_count) || 0), 0),
+      );
 
       if (divUsers.length === 0) {
         const emptyH = 112;
@@ -1757,6 +2075,7 @@ function AccountsPdfExportTemplate({
           heading: tableHeading,
           cleanDivName,
           divTotal,
+          divAdmCount,
           rows: [],
           totalRowsCount: 0,
           startRank: 1,
@@ -1797,6 +2116,7 @@ function AccountsPdfExportTemplate({
             : tableHeading,
           cleanDivName,
           divTotal,
+          divAdmCount,
           rows: slice,
           totalRowsCount: divUsers.length,
           startRank: cursor + 1,
@@ -1824,7 +2144,7 @@ function AccountsPdfExportTemplate({
       pagesList.push(
         <div
           key={`pdf-sec-${sec.id}-p${secPageIdx}`}
-          className="accounts-pdf-page"
+          className="accounts_pdf_page"
           style={PAGE_STYLE}
         >
           <div>
@@ -1900,7 +2220,7 @@ function AccountsPdfExportTemplate({
                               width: "9%",
                             }}
                           >
-                            Cust
+                            Adm.
                           </th>
                           <th
                             style={{
@@ -1909,7 +2229,7 @@ function AccountsPdfExportTemplate({
                               width: "12%",
                             }}
                           >
-                            Avg / Cust
+                            Avg / Adm
                           </th>
                         </>
                       )}
@@ -1968,7 +2288,7 @@ function AccountsPdfExportTemplate({
                             style={{
                               padding: "5px 6px",
                               textAlign: "right",
-                              color: sec.themeColor,
+                              color: sec.pdfThemeColor,
                               fontWeight: 700,
                             }}
                           >
@@ -2054,7 +2374,7 @@ function AccountsPdfExportTemplate({
                   <span>
                     {block.heading} — {sec.title} ({block.totalRowsCount} Users)
                   </span>
-                  <span style={{ color: sec.themeColor, fontWeight: 800 }}>
+                  <span style={{ color: sec.pdfThemeColor, fontWeight: 800 }}>
                     Total: {formatPdfINR(block.divTotal)}
                   </span>
                 </div>
@@ -2072,7 +2392,7 @@ function AccountsPdfExportTemplate({
                         style={{
                           padding: "5.5px 5px",
                           textAlign: "center",
-                          width: "8%",
+                          width: isSecSaleVolume ? "7%" : "8%",
                         }}
                       >
                         Rank
@@ -2081,7 +2401,7 @@ function AccountsPdfExportTemplate({
                         style={{
                           padding: "5.5px 5px",
                           textAlign: "left",
-                          width: "14%",
+                          width: isSecSaleVolume ? "13%" : "14%",
                         }}
                       >
                         ID
@@ -2090,7 +2410,7 @@ function AccountsPdfExportTemplate({
                         style={{
                           padding: "5.5px 5px",
                           textAlign: "left",
-                          width: "34%",
+                          width: isSecSaleVolume ? "29%" : "34%",
                         }}
                       >
                         User Name
@@ -2099,11 +2419,22 @@ function AccountsPdfExportTemplate({
                         style={{
                           padding: "5.5px 5px",
                           textAlign: "left",
-                          width: "18%",
+                          width: isSecSaleVolume ? "17%" : "18%",
                         }}
                       >
                         {branchCards.length > 0 ? "Branch" : "Region"}
                       </th>
+                      {isSecSaleVolume && (
+                        <th
+                          style={{
+                            padding: "5.5px 5px",
+                            textAlign: "center",
+                            width: "8%",
+                          }}
+                        >
+                          Adm.
+                        </th>
+                      )}
                       <th
                         style={{
                           padding: "5.5px 5px",
@@ -2128,7 +2459,7 @@ function AccountsPdfExportTemplate({
                     {block.rows.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={6}
+                          colSpan={isSecSaleVolume ? 7 : 6}
                           style={{
                             padding: "12px 8px",
                             textAlign: "center",
@@ -2195,6 +2526,18 @@ function AccountsPdfExportTemplate({
                             >
                               {block.cleanDivName}
                             </td>
+                            {isSecSaleVolume && (
+                              <td
+                                style={{
+                                  padding: "4.5px 5px",
+                                  textAlign: "center",
+                                  color: "#475569",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatPdfCount(u.customer_count)}
+                              </td>
+                            )}
                             <td
                               style={{
                                 padding: "4.5px 5px",
@@ -2208,7 +2551,7 @@ function AccountsPdfExportTemplate({
                               style={{
                                 padding: "4.5px 5px",
                                 textAlign: "right",
-                                color: sec.themeColor,
+                                color: sec.pdfThemeColor,
                                 fontWeight: 700,
                               }}
                             >
@@ -2237,6 +2580,17 @@ function AccountsPdfExportTemplate({
                           {block.cleanDivName} GRAND TOTAL (
                           {block.totalRowsCount} Users)
                         </td>
+                        {isSecSaleVolume && (
+                          <td
+                            style={{
+                              padding: "5.5px 5px",
+                              textAlign: "center",
+                              color: "#1e1b4b",
+                            }}
+                          >
+                            {formatPdfCount(block.divAdmCount)}
+                          </td>
+                        )}
                         <td
                           style={{
                             padding: "5.5px 5px",
@@ -2250,7 +2604,7 @@ function AccountsPdfExportTemplate({
                           style={{
                             padding: "5.5px 5px",
                             textAlign: "right",
-                            color: sec.themeColor,
+                            color: sec.pdfThemeColor,
                           }}
                         >
                           {formatPdfINR(block.divTotal)}
@@ -2319,7 +2673,7 @@ function AccountsPdfExportTemplate({
   pagesList.push(
     <div
       key="pdf-verification"
-      className="accounts-pdf-page"
+      className="accounts_pdf_page"
       style={PAGE_STYLE}
     >
       <div>
@@ -2534,7 +2888,7 @@ function AccountsPdfExportTemplate({
     pagesList.push(
       <div
         key={`pdf-master-${chunkIdx}`}
-        className="accounts-pdf-page"
+        className="accounts_pdf_page"
         style={PAGE_STYLE}
       >
         <div>
@@ -2566,7 +2920,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "left",
-                    width: "10%",
+                    width: "9%",
                   }}
                 >
                   ID
@@ -2575,7 +2929,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "left",
-                    width: "18%",
+                    width: "17%",
                   }}
                 >
                   Name
@@ -2584,7 +2938,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "left",
-                    width: "12%",
+                    width: "11%",
                   }}
                 >
                   {hasBranchBreakdown ? "Branch" : "Region"}
@@ -2601,6 +2955,15 @@ function AccountsPdfExportTemplate({
                 <th
                   style={{
                     padding: "6px 5px",
+                    textAlign: "center",
+                    width: "6%",
+                  }}
+                >
+                  Adm.
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
                     textAlign: "right",
                     width: "10%",
                   }}
@@ -2611,7 +2974,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "right",
-                    width: "10%",
+                    width: "9%",
                   }}
                 >
                   Pending
@@ -2620,7 +2983,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "right",
-                    width: "10%",
+                    width: "9%",
                   }}
                 >
                   New Pay
@@ -2638,7 +3001,7 @@ function AccountsPdfExportTemplate({
                   style={{
                     padding: "6px 5px",
                     textAlign: "right",
-                    width: "11%",
+                    width: "10%",
                   }}
                 >
                   Total Coll.
@@ -2649,7 +3012,7 @@ function AccountsPdfExportTemplate({
               {chunk.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     style={{
                       padding: "16px 8px",
                       textAlign: "center",
@@ -2712,8 +3075,18 @@ function AccountsPdfExportTemplate({
                     <td
                       style={{
                         padding: "4px 5px",
+                        textAlign: "center",
+                        color: "#475569",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {formatPdfCount(u.customer_count)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
                         textAlign: "right",
-                        color: "#059669",
+                        color: "#c026d3",
                       }}
                     >
                       {formatPdfINR(u.collection)}
@@ -2737,7 +3110,7 @@ function AccountsPdfExportTemplate({
                       style={{
                         padding: "4px 5px",
                         textAlign: "right",
-                        color: "#7c3aed",
+                        color: "#059669",
                         fontWeight: 700,
                       }}
                     >
@@ -2758,7 +3131,7 @@ function AccountsPdfExportTemplate({
                   <td
                     colSpan={3}
                     style={{
-                      padding: "6px 5px",
+                      padding: "5.5px 5px",
                       color: "#1e1b4b",
                     }}
                   >
@@ -2766,7 +3139,7 @@ function AccountsPdfExportTemplate({
                   </td>
                   <td
                     style={{
-                      padding: "6px 5px",
+                      padding: "5.5px 5px",
                       textAlign: "right",
                       color: "#4f46e5",
                     }}
@@ -2775,33 +3148,42 @@ function AccountsPdfExportTemplate({
                   </td>
                   <td
                     style={{
-                      padding: "6px 5px",
+                      padding: "5.5px 5px",
+                      textAlign: "center",
+                      color: "#1e1b4b",
+                    }}
+                  >
+                    {formatPdfCount(totalAdmissions)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 5px",
                       textAlign: "right",
-                      color: "#059669",
+                      color: "#c026d3",
                     }}
                   >
                     {formatPdfINR(totalCollection)}
                   </td>
                   <td
                     style={{
-                      padding: "6px 5px",
+                      padding: "5.5px 5px",
                       textAlign: "right",
                       color: "#dc2626",
                     }}
                   >
                     {formatPdfINR(totalPending)}
                   </td>
-                  <td style={{ padding: "6px 5px", textAlign: "right" }}>
+                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
                     {formatPdfINR(totalNewPayment)}
                   </td>
-                  <td style={{ padding: "6px 5px", textAlign: "right" }}>
+                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
                     {formatPdfINR(totalRePayment)}
                   </td>
                   <td
                     style={{
-                      padding: "6px 5px",
+                      padding: "5.5px 5px",
                       textAlign: "right",
-                      color: "#7c3aed",
+                      color: "#059669",
                     }}
                   >
                     {formatPdfINR(totalCollectionSum)}
@@ -2814,6 +3196,318 @@ function AccountsPdfExportTemplate({
       </div>,
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // SECTION 9: Payment Mode & Bank Breakdown (Dedicated Separate Page)
+  // ---------------------------------------------------------------------------
+  const pdfPaymentModes = accountsAnalytics.paymentModes || [];
+  const pdfSubPaymentBanks = accountsAnalytics.subPaymentBanks || [];
+  const pdfTotalModesAmt = accountsAnalytics.totalPaymentModesAmount || 0;
+  const pdfTotalBanksAmt = accountsAnalytics.totalSubBanksAmount || 0;
+
+  pagesList.push(
+    <div
+      key="pdf-payments-banks"
+      className="accounts_pdf_page"
+      style={PAGE_STYLE}
+    >
+      <div>
+        {renderPageHeader(
+          "PAYMENT MODE & BANK BREAKDOWN",
+          "Payment Mode Distribution & Bank Settlement Attribution",
+          "#4f46e5",
+        )}
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Payment Modes Distribution (
+          {accountsAnalytics.activePaymentModesCount} Active /{" "}
+          {pdfPaymentModes.length} Channels)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+            marginBottom: 20,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "9%",
+                }}
+              >
+                Rank
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "left",
+                  width: "47%",
+                }}
+              >
+                Payment Mode
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "18%",
+                }}
+              >
+                Share %
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  width: "26%",
+                }}
+              >
+                Amount (₹)
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {pdfPaymentModes.map((m, idx) => (
+              <tr
+                key={m.key}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "center",
+                    color: "#64748b",
+                    fontWeight: 600,
+                  }}
+                >
+                  {idx + 1}
+                </td>
+                <td style={{ padding: "5.5px 8px", fontWeight: 700 }}>
+                  {m.name}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "center",
+                    color: "#475569",
+                  }}
+                >
+                  {m.share}%
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: m.amount > 0 ? "#4f46e5" : "#94a3b8",
+                    fontWeight: m.amount > 0 ? 700 : 400,
+                  }}
+                >
+                  {formatPdfINR(m.amount)}
+                </td>
+              </tr>
+            ))}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td
+                colSpan={2}
+                style={{ padding: "6px 8px", color: "#1e1b4b" }}
+              >
+                TOTAL PAYMENT MODES
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                {pdfTotalModesAmt > 0 ? "100.0%" : "0.0%"}
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  color: "#4f46e5",
+                }}
+              >
+                {formatPdfINR(pdfTotalModesAmt)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Payment Banks Distribution ({accountsAnalytics.activeSubBanksCount}{" "}
+          Active / {pdfSubPaymentBanks.length} Banks)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "9%",
+                }}
+              >
+                Rank
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "left",
+                  width: "33%",
+                }}
+              >
+                Bank / Sub-Channel
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "left",
+                  width: "18%",
+                }}
+              >
+                Mode
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  width: "16%",
+                }}
+              >
+                Share %
+              </th>
+              <th
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  width: "24%",
+                }}
+              >
+                Amount (₹)
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {pdfSubPaymentBanks.map((b, idx) => (
+              <tr
+                key={b.key}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "center",
+                    color: "#64748b",
+                    fontWeight: 600,
+                  }}
+                >
+                  {idx + 1}
+                </td>
+                <td style={{ padding: "5.5px 8px", fontWeight: 700 }}>
+                  {b.name}
+                </td>
+                <td style={{ padding: "5.5px 8px", color: "#475569" }}>
+                  {b.parent}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "center",
+                    color: "#475569",
+                  }}
+                >
+                  {b.share}%
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: b.amount > 0 ? "#059669" : "#94a3b8",
+                    fontWeight: b.amount > 0 ? 700 : 400,
+                  }}
+                >
+                  {formatPdfINR(b.amount)}
+                </td>
+              </tr>
+            ))}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td
+                colSpan={3}
+                style={{ padding: "6px 8px", color: "#1e1b4b" }}
+              >
+                TOTAL PAYMENT BANKS
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                {pdfTotalBanksAmt > 0 ? "100.0%" : "0.0%"}
+              </td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  color: "#059669",
+                }}
+              >
+                {formatPdfINR(pdfTotalBanksAmt)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
 
   const totalPages = pagesList.length;
 
@@ -2906,6 +3600,8 @@ export default function AccountsReport({
     verified: 0,
     rejected: 0,
     admission_total: 0,
+    payments: {},
+    subPaymentBanks: {},
     sale_volume_new: null,
     total_collection_new: null,
     pending_payment_new: null,
@@ -3195,6 +3891,14 @@ export default function AccountsReport({
       verified: Number(apiData.verified) || 0,
       rejected: Number(apiData.rejected) || 0,
       admission_total: Number(apiData.admission_total) || 0,
+      payments:
+        apiData.payments && typeof apiData.payments === "object"
+          ? apiData.payments
+          : {},
+      subPaymentBanks:
+        apiData.subPaymentBanks && typeof apiData.subPaymentBanks === "object"
+          ? apiData.subPaymentBanks
+          : {},
       sale_volume_new: apiData.sale_volume_new || null,
       total_collection_new: apiData.total_collection_new || null,
       pending_payment_new: apiData.pending_payment_new || null,
@@ -3488,6 +4192,61 @@ export default function AccountsReport({
     const verifyRatioNum =
       verificationBase > 0 ? (needToVerify / verificationBase) * 100 : 0;
 
+    // Payment Modes & Sub-Payment Banks (from filtered reportData)
+    const rawPaymentsObj = reportData.payments || {};
+    const rawModes = PAYMENT_MODE_CONFIG.map((cfg) => ({
+      ...cfg,
+      amount: Math.round(Number(rawPaymentsObj[cfg.key]) || 0),
+    }));
+    const totalPaymentModesAmount = rawModes.reduce(
+      (acc, curr) => acc + curr.amount,
+      0,
+    );
+    const paymentModes = rawModes
+      .map((item) => ({
+        ...item,
+        share:
+          totalPaymentModesAmount > 0
+            ? Number(((item.amount / totalPaymentModesAmount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+    const activePaymentModesCount = paymentModes.filter(
+      (m) => m.amount > 0,
+    ).length;
+
+    const rawSubBanksObj = reportData.subPaymentBanks || {};
+    const knownSubBankKeys = new Set(SUB_PAYMENT_BANK_CONFIG.map((b) => b.key));
+    const extraSubBanks = Object.keys(rawSubBanksObj)
+      .filter((k) => !knownSubBankKeys.has(k))
+      .map((k) => ({
+        key: k,
+        name: formatFallbackPaymentLabel(k),
+        parent: "Bank",
+      }));
+    const rawSubBanks = [...SUB_PAYMENT_BANK_CONFIG, ...extraSubBanks].map(
+      (cfg) => ({
+        ...cfg,
+        amount: Math.round(Number(rawSubBanksObj[cfg.key]) || 0),
+      }),
+    );
+    const totalSubBanksAmount = rawSubBanks.reduce(
+      (acc, curr) => acc + curr.amount,
+      0,
+    );
+    const subPaymentBanks = rawSubBanks
+      .map((item) => ({
+        ...item,
+        share:
+          totalSubBanksAmount > 0
+            ? Number(((item.amount / totalSubBanksAmount) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+    const activeSubBanksCount = subPaymentBanks.filter(
+      (b) => b.amount > 0,
+    ).length;
+
     return {
       saleVolume,
       gstAmount,
@@ -3533,6 +4292,12 @@ export default function AccountsReport({
       collectionRatioNum: Math.min(100, Math.max(0, collectionRatioNum)),
       pendingRatioNum: Math.min(100, Math.max(0, pendingRatioNum)),
       verifyRatioNum: Math.min(100, Math.max(0, verifyRatioNum)),
+      paymentModes,
+      subPaymentBanks,
+      totalPaymentModesAmount,
+      totalSubBanksAmount,
+      activePaymentModesCount,
+      activeSubBanksCount,
     };
   }, [reportData, metricsReportData, selectedDates]);
 
@@ -3683,6 +4448,7 @@ export default function AccountsReport({
                 : u[metricKey] || u.count || u.customer_count,
             ) || 0,
           );
+          const admCount = Number(u.customer_count || 0);
           calculatedRegTotal += amount;
           const displayName = u.view_user_id
             ? `${u.view_user_id} - ${u.user_name}`
@@ -3693,9 +4459,11 @@ export default function AccountsReport({
               id: key,
               name: displayName,
               count: amount,
+              customer_count: admCount,
             };
           } else {
             allUsersMap[key].count += amount;
+            allUsersMap[key].customer_count += admCount;
           }
         });
       });
@@ -3779,6 +4547,7 @@ export default function AccountsReport({
                 : u[metricKey] || u.count || u.customer_count,
             ) || 0,
           );
+          const admCount = Number(u.customer_count || 0);
           calculatedRegTotal += amount;
           const displayName = u.view_user_id
             ? `${u.view_user_id} - ${u.user_name}`
@@ -3789,9 +4558,11 @@ export default function AccountsReport({
               id: key,
               name: displayName,
               count: amount,
+              customer_count: admCount,
             };
           } else {
             regUsersMap[key].count += amount;
+            regUsersMap[key].customer_count += admCount;
           }
         });
       });
@@ -3871,6 +4642,7 @@ export default function AccountsReport({
                 : u[metricKey] || u.count || u.customer_count,
             ) || 0,
           ),
+          customer_count: Number(u.customer_count || 0),
         }))
         .sort((a, b) => b.count - a.count);
 
@@ -4078,10 +4850,10 @@ export default function AccountsReport({
       metricKey: "collection",
       newKey: "collection_new",
       title: "Collection",
-      icon: <FaRupeeSign style={{ color: "#059669" }} size={18} />,
-      badgeBg: "#ecfdf5",
-      badgeColor: "#059669",
-      themeColor: "#059669",
+      icon: <FaRupeeSign style={{ color: "#c026d3" }} size={18} />,
+      badgeBg: "#fdf4ff",
+      badgeColor: "#c026d3",
+      themeColor: "#c026d3",
       totalAmount: Math.round(
         Number(
           metricsReportData.collection_new?.total !== undefined
@@ -4167,86 +4939,52 @@ export default function AccountsReport({
   // ---------------------------------------------------------------------------
   const handleDownloadPDF = async () => {
     if (isLoading) {
-      CommonMessage("warning", "Please wait for report data to finish loading");
+      CommonMessage("warning", "Please wait for data to finish loading");
       return;
     }
 
+    const toastKey = "accounts-summary-pdf-export";
     try {
       setIsExporting(true);
-      CommonMessage(
-        "info",
-        "Generating high-resolution Accounts PDF report...",
-      );
+      message.loading({
+        content: "Preparing Accounts Summary PDF...",
+        key: toastKey,
+        duration: 0,
+      });
 
       // Small delay to allow state and DOM to mount export template
-      await new Promise((resolve) => setTimeout(resolve, 120));
-
-      if (document.fonts) {
-        await document.fonts.ready;
-      }
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      if (document.fonts) await document.fonts.ready;
 
       if (!pdfExportRef.current) {
         throw new Error("Export container not ready");
       }
 
-      const pageElements =
-        pdfExportRef.current.querySelectorAll(".accounts-pdf-page");
-      if (!pageElements || pageElements.length === 0) {
+      const filename = `Accounts_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
+      const exported = await exportReportPagesToPdf({
+        rootEl: pdfExportRef.current,
+        filename,
+        logoPath: "/crm.png",
+        onProgress: (curr, total) => {
+          if (curr === 1 || curr === total || curr % 5 === 0) {
+            message.loading({
+              content: `Preparing Accounts Summary PDF (${curr}/${total})...`,
+              key: toastKey,
+              duration: 0,
+            });
+          }
+        },
+      });
+      if (!exported) {
         throw new Error("No PDF pages generated");
       }
 
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "pt",
-        format: "a4",
-        compress: true,
-      });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = pdf.internal.pageSize.getHeight();
-
-      for (let i = 0; i < pageElements.length; i++) {
-        const pageEl = pageElements[i];
-        const canvas = await html2canvas(pageEl, {
-          scale: 1.5,
-          useCORS: false,
-          logging: false,
-          backgroundColor: "#ffffff",
-          windowWidth: 840,
-          removeContainer: true,
-          ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            if (el.classList.contains("accounts-pdf-page") && el !== pageEl) {
-              return true;
-            }
-            if (el.classList.contains("presales_printable_content")) {
-              return true;
-            }
-            if (
-              el.classList.contains("ant-layout-sider") ||
-              el.classList.contains("ant-layout-header")
-            ) {
-              return true;
-            }
-            return false;
-          },
-        });
-
-        const imgData = canvas.toDataURL("image/jpeg", 0.85);
-
-        if (i > 0) {
-          pdf.addPage("a4", "portrait");
-        }
-
-        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
-      }
-
-      const filename = `Accounts_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
-      pdf.save(filename);
-
-      CommonMessage("success", "Accounts PDF report downloaded successfully!");
+      message.destroy(toastKey);
+      CommonMessage("success", "PDF downloaded successfully!");
     } catch (error) {
+      message.destroy(toastKey);
       console.error("PDF Export Error:", error);
-      CommonMessage("error", "Failed to generate PDF report");
+      CommonMessage("error", "Failed to generate PDF");
     } finally {
       setIsExporting(false);
     }
@@ -4277,7 +5015,7 @@ export default function AccountsReport({
         "Metric Name",
         "Raw Amount (₹)",
         "Formatted Amount",
-        "Customer Count / Ratio",
+        "Admission Count / Ratio",
         "Notes",
       ]);
       rows.push([
@@ -4355,7 +5093,7 @@ export default function AccountsReport({
             "Metric Name",
             "Total Amount (₹)",
             "Formatted Amount",
-            "Total Customers",
+            "Total Admissions",
             "Sale Volume Avg (₹)",
           ]);
           const totalVol = Math.round(
@@ -4380,7 +5118,7 @@ export default function AccountsReport({
             sec.title,
             Number(totalVol),
             `₹${Math.round(Number(totalVol)).toLocaleString("en-IN")}`,
-            `${Number(totalCust).toLocaleString("en-IN")} customers`,
+            `${Number(totalCust).toLocaleString("en-IN")} admissions`,
             `₹${Math.round(Number(avgVol)).toLocaleString("en-IN")}`,
           ]);
         } else {
@@ -4426,7 +5164,7 @@ export default function AccountsReport({
             "Division Total (₹)",
             "Formatted Division Total",
             "Share / Rate",
-            "Customer Count",
+            "Admission Count",
             "Sale Volume Avg (₹)",
             "User Rank",
             "Counsellor / User Name",
@@ -4441,7 +5179,7 @@ export default function AccountsReport({
                 card.totalFormatted,
                 card.rateLabel,
                 card.customerCount !== undefined
-                  ? `${card.customerCount} customers`
+                  ? `${card.customerCount} admissions`
                   : "-",
                 card.avgAmount !== undefined
                   ? `₹${Math.round(Number(card.avgAmount)).toLocaleString("en-IN")}`
@@ -4459,7 +5197,7 @@ export default function AccountsReport({
                   card.totalFormatted,
                   card.rateLabel,
                   card.customerCount !== undefined
-                    ? `${card.customerCount} customers`
+                    ? `${card.customerCount} admissions`
                     : "-",
                   card.avgAmount !== undefined
                     ? `₹${Math.round(Number(card.avgAmount)).toLocaleString("en-IN")}`
@@ -4544,6 +5282,43 @@ export default function AccountsReport({
         `₹${Math.round(Number(accountsAnalytics.rejectedDailyAvg)).toLocaleString("en-IN")} / day`,
         `${accountsAnalytics.rejectedPercent}% Rejected`,
       ]);
+      rows.push([]);
+
+      // 8. Payment Modes & Banks Attribution
+      rows.push(["8. PAYMENT MODES DISTRIBUTION"]);
+      rows.push([
+        "Payment Mode",
+        "Raw Amount (₹)",
+        "Formatted Amount",
+        "Share (%)",
+      ]);
+      (accountsAnalytics.paymentModes || []).forEach((m) => {
+        rows.push([
+          m.name,
+          m.amount,
+          `₹${Number(m.amount).toLocaleString("en-IN")}`,
+          `${m.share}%`,
+        ]);
+      });
+      rows.push([]);
+
+      rows.push(["9. PAYMENT BANKS DISTRIBUTION"]);
+      rows.push([
+        "Bank / Sub-Channel",
+        "Mode",
+        "Raw Amount (₹)",
+        "Formatted Amount",
+        "Share (%)",
+      ]);
+      (accountsAnalytics.subPaymentBanks || []).forEach((b) => {
+        rows.push([
+          b.name,
+          b.parent,
+          b.amount,
+          `₹${Number(b.amount).toLocaleString("en-IN")}`,
+          `${b.share}%`,
+        ]);
+      });
       rows.push([]);
 
       const worksheet = XLSX.utils.aoa_to_sheet(rows);
@@ -5110,6 +5885,165 @@ export default function AccountsReport({
               </div>
             </Col>
           </Row>
+
+          {/* ----------------------------------------------------------------
+              SECTION 4: Payment Mode & Bank Breakdown (Last Section)
+              (Matches AdmissionReport "Acquisition Channel Attribution" UI)
+              ---------------------------------------------------------------- */}
+          <div className="presales_section_header" style={{ marginTop: 28 }}>
+            <h2 className="presales_section_title">
+              <FiLayers style={{ color: "#6366f1" }} size={17} /> Payment Mode &
+              Bank Breakdown
+            </h2>
+            <span className="presales_section_title_badge">
+              Mode & Bank Settlement Analytics
+            </span>
+          </div>
+
+          <Row gutter={[16, 16]}>
+            {/* Left Panel: Payment Modes */}
+            <Col xs={24} lg={12}>
+              <div className="presales_panel_card">
+                <div className="presales_panel_header">
+                  <div className="presales_panel_title_box">
+                    <div
+                      className="presales_panel_title_icon"
+                      style={{ background: "#eef2ff", color: "#4f46e5" }}
+                    >
+                      <FiCreditCard />
+                    </div>
+                    <div>
+                      <h4 className="presales_panel_title">Payment Modes</h4>
+                      <p className="presales_panel_subtitle">
+                        Distribution across collection payment modes
+                      </p>
+                    </div>
+                  </div>
+                  <span className="presales_panel_total_badge">
+                    {accountsAnalytics.activePaymentModesCount} /{" "}
+                    {accountsAnalytics.paymentModes.length} Active
+                  </span>
+                </div>
+
+                <div className="presales_panel_body">
+                  {accountsAnalytics.paymentModes.map((mode) => (
+                    <div key={mode.key} className="presales_source_item">
+                      <div className="presales_source_meta">
+                        <span className="presales_source_name">
+                          <span
+                            className="presales_source_dot"
+                            style={{ backgroundColor: mode.color }}
+                          />
+                          {mode.name}
+                        </span>
+                        <div className="presales_source_stats">
+                          <span
+                            className="presales_source_count"
+                            style={{
+                              color: mode.amount > 0 ? "#0f172a" : "#94a3b8",
+                            }}
+                          >
+                            ₹{Number(mode.amount).toLocaleString("en-IN")}
+                          </span>
+                          <span className="presales_source_pct">
+                            {mode.share}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="presales_source_bar_bg">
+                        <div
+                          className="presales_source_bar_fill"
+                          style={{
+                            width: `${mode.share}%`,
+                            backgroundColor: mode.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Col>
+
+            {/* Right Panel: Sub-Payment Banks */}
+            <Col xs={24} lg={12}>
+              <div className="presales_panel_card">
+                <div className="presales_panel_header">
+                  <div className="presales_panel_title_box">
+                    <div
+                      className="presales_panel_title_icon"
+                      style={{ background: "#f0fdf4", color: "#059669" }}
+                    >
+                      <LuLandmark />
+                    </div>
+                    <div>
+                      <h4 className="presales_panel_title">Payment Banks</h4>
+                      <p className="presales_panel_subtitle">
+                        Bank & sub-channel wise payment settlement split
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className="presales_panel_total_badge"
+                    style={{
+                      background: "#ecfdf5",
+                      color: "#059669",
+                      borderColor: "#a7f3d0",
+                    }}
+                  >
+                    {accountsAnalytics.activeSubBanksCount} /{" "}
+                    {accountsAnalytics.subPaymentBanks.length} Active
+                  </span>
+                </div>
+
+                <div className="presales_panel_body">
+                  <div className="presales_subsource_grid">
+                    {accountsAnalytics.subPaymentBanks.map((bank) => (
+                      <div key={bank.key} className="presales_subsource_row">
+                        <div className="presales_subsource_name_box">
+                          <span>{bank.name}</span>
+                          <span className="presales_subsource_parent_tag">
+                            {bank.parent}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              color: bank.amount > 0 ? "#64748b" : "#94a3b8",
+                            }}
+                          >
+                            {bank.share}%
+                          </span>
+                          <span
+                            className="presales_subsource_count_pill"
+                            style={
+                              bank.amount > 0
+                                ? undefined
+                                : {
+                                    color: "#94a3b8",
+                                    background: "#f8fafc",
+                                    borderColor: "#e2e8f0",
+                                  }
+                            }
+                          >
+                            ₹{Number(bank.amount).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Col>
+          </Row>
         </div>
       )}
 
@@ -5125,7 +6059,7 @@ export default function AccountsReport({
           zIndex: -1,
           pointerEvents: "none",
           fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+            "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
         {isExporting && (

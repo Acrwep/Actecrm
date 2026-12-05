@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import "./styles.css";
-import { Button, Col, Divider, Row, Tooltip, Skeleton, Dropdown } from "antd";
+import {
+  Button,
+  Col,
+  Divider,
+  Row,
+  Tooltip,
+  Skeleton,
+  Dropdown,
+  message,
+} from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
 import {
@@ -8,8 +17,7 @@ import {
   getUsersByTheirRole,
   getAdmissionsReportsCounts,
 } from "../ApiService/action";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
 import * as XLSX from "xlsx";
 import {
   FiActivity,
@@ -69,6 +77,14 @@ const INITIAL_ADMISSION_REPORT_DATA = {
     ivr: 0,
     whatsapp_website: 0,
     google_ads: 0,
+  },
+  domain_origins: {
+    "acte.in": 0,
+    "learnovita.com": 0,
+    "acte.co.in": 0,
+    "acte.courses": 0,
+    "Google Ads": 0,
+    "careerfast.in": 0,
   },
   leadsCount: {
     all_leads: 0,
@@ -158,13 +174,6 @@ function AdmissionPdfExportTemplate({
       `Branch ${selectedBranchId}`;
   }
 
-  let filterBadgeText = "All Regions & Hub";
-  if (selectedRegionName && selectedBranchName && !isSelectedRegHub) {
-    filterBadgeText = `Region: ${selectedRegionName} | Branch: ${selectedBranchName}`;
-  } else if (selectedRegionName) {
-    filterBadgeText = `Region: ${selectedRegionName}`;
-  }
-
   const formatDivisionHeading = (rawTitle, cardId = "") => {
     const clean = stripDivNum(rawTitle);
     const isBranchCard = String(cardId || "").startsWith("branch-");
@@ -237,6 +246,49 @@ function AdmissionPdfExportTemplate({
     0,
   );
 
+  const normalizeFilterId = (val) => {
+    if (val === null || val === undefined) return "";
+    const trimmed = String(val).trim();
+    return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+  };
+  const activeRegionVal = normalizeFilterId(selectedRegionId);
+  const activeBranchVal = normalizeFilterId(selectedBranchId);
+  const matchedRegionObj = activeRegionVal
+    ? (regionOptions || []).find(
+        (r) =>
+          String(r?.id ?? r?.region_id ?? r?.value ?? "").trim() ===
+            activeRegionVal ||
+          String(r?.name ?? r?.region_name ?? r?.label ?? r?.region ?? "")
+            .toLowerCase()
+            .trim() === activeRegionVal.toLowerCase(),
+      )
+    : null;
+  const pdfRegionLabel = activeRegionVal
+    ? matchedRegionObj?.name ||
+      matchedRegionObj?.region_name ||
+      matchedRegionObj?.label ||
+      matchedRegionObj?.region ||
+      selectedRegionName ||
+      "All"
+    : "All";
+  const matchedBranchObj = activeBranchVal
+    ? (filterBranchOptions || []).find(
+        (b) =>
+          String(b?.id ?? b?.branch_id ?? b?.value ?? "").trim() ===
+            activeBranchVal ||
+          String(b?.name ?? b?.branch_name ?? b?.label ?? "")
+            .toLowerCase()
+            .trim() === activeBranchVal.toLowerCase(),
+      )
+    : null;
+  const pdfBranchLabel = activeBranchVal
+    ? matchedBranchObj?.name ||
+      matchedBranchObj?.branch_name ||
+      matchedBranchObj?.label ||
+      selectedBranchName ||
+      "All"
+    : "All";
+
   const PAGE_STYLE = {
     width: 800,
     height: 1130,
@@ -247,7 +299,7 @@ function AdmissionPdfExportTemplate({
     flexDirection: "column",
     justifyContent: "space-between",
     fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
     color: "#0f172a",
   };
 
@@ -260,28 +312,52 @@ function AdmissionPdfExportTemplate({
       style={{
         display: "flex",
         justifyContent: "space-between",
-        alignItems: "flex-end",
+        alignItems: "center",
         borderBottom: `2px solid ${accentColor}`,
-        paddingBottom: 8,
-        marginBottom: 14,
+        paddingBottom: 7,
+        marginBottom: 12,
       }}
     >
-      <div>
-        <h2
+      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+        <img
+          src="/crm.png"
+          alt="ACTE CRM"
           style={{
-            margin: 0,
-            fontSize: 16,
-            fontWeight: 800,
-            color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+            width: 28,
+            height: 28,
+            objectFit: "contain",
+            flexShrink: 0,
           }}
-        >
-          {title}
-        </h2>
-        {subtitle && (
-          <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-            {subtitle}
+        />
+        <div>
+          <div
+            style={{
+              fontSize: 8.5,
+              fontWeight: 800,
+              color: "#1e3a8a",
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              marginBottom: 1,
+            }}
+          >
+            ACTE CRM Report
           </div>
-        )}
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 15,
+              fontWeight: 800,
+              color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+            }}
+          >
+            {title}
+          </h2>
+          {subtitle && (
+            <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 1 }}>
+              {subtitle}
+            </div>
+          )}
+        </div>
       </div>
       <div
         style={{
@@ -294,8 +370,11 @@ function AdmissionPdfExportTemplate({
         <div style={{ fontWeight: 700, color: "#4f46e5" }}>
           {dateRangeDisplay}
         </div>
-        <div>
-          Mode: {selectedModeOfTraining || "All Modes"} • {filterBadgeText}
+        <div style={{ marginTop: "2px" }}>
+          Mode: {selectedModeOfTraining || "All Modes"}
+        </div>
+        <div style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}>
+          Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
         </div>
       </div>
     </div>
@@ -385,30 +464,55 @@ function AdmissionPdfExportTemplate({
   ];
 
   pagesList.push(
-    <div key="pdf-overview" className="accounts-pdf-page" style={PAGE_STYLE}>
+    <div key="pdf-overview" className="accounts_pdf_page" style={PAGE_STYLE}>
       <div>
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
             borderBottom: "2px solid #4f46e5",
-            paddingBottom: 10,
-            marginBottom: 14,
+            paddingBottom: 9,
+            marginBottom: 12,
           }}
         >
-          <div>
-            <h2
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <img
+              src="/crm.png"
+              alt="ACTE CRM"
               style={{
-                margin: 0,
-                fontSize: 18,
-                fontWeight: 800,
-                color: "#1e1b4b",
+                width: 36,
+                height: 36,
+                objectFit: "contain",
+                flexShrink: 0,
               }}
-            >
-              ADMISSIONS SUMMARY REPORT
-            </h2>
-            <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-              Executive Enrollment Performance & Regional Summary
+            />
+            <div>
+              <div
+                style={{
+                  fontSize: 9,
+                  fontWeight: 800,
+                  color: "#1e3a8a",
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  marginBottom: 1,
+                }}
+              >
+                ACTE CRM Report
+              </div>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: 17,
+                  fontWeight: 800,
+                  color: "#1e1b4b",
+                }}
+              >
+                ADMISSIONS SUMMARY REPORT
+              </h2>
+              <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 1 }}>
+                Executive Enrollment Performance & Regional Summary
+              </div>
             </div>
           </div>
           <div
@@ -416,13 +520,17 @@ function AdmissionPdfExportTemplate({
               textAlign: "right",
               fontSize: 10.5,
               color: "#475569",
+              lineHeight: 1.4,
             }}
           >
             <div style={{ fontWeight: 700, color: "#4f46e5" }}>
               {dateRangeDisplay}
             </div>
-            <div>
-              Mode: {selectedModeOfTraining || "All Modes"} • {filterBadgeText}
+            <div style={{ marginTop: "2px" }}>
+              Mode: {selectedModeOfTraining || "All Modes"}
+            </div>
+            <div style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}>
+              Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
             </div>
           </div>
         </div>
@@ -432,8 +540,8 @@ function AdmissionPdfExportTemplate({
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
-            marginBottom: 16,
+            gap: 6,
+            marginBottom: 13,
           }}
         >
           {[
@@ -466,26 +574,28 @@ function AdmissionPdfExportTemplate({
               key={k.label}
               style={{
                 background: k.bg,
-                padding: "8px 10px",
+                padding: "7px 9px",
                 borderRadius: 6,
                 border: "1px solid #e2e8f0",
               }}
             >
               <div
                 style={{
-                  fontSize: 8.5,
+                  fontSize: 8,
                   fontWeight: 700,
                   color: "#475569",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {k.label}
               </div>
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: 800,
                   color: k.color,
                   marginTop: 2,
+                  whiteSpace: "nowrap",
                 }}
               >
                 {k.val}
@@ -864,7 +974,7 @@ function AdmissionPdfExportTemplate({
     pagesList.push(
       <div
         key={`pdf-sec-div-${secPageIdx}`}
-        className="accounts-pdf-page"
+        className="accounts_pdf_page"
         style={PAGE_STYLE}
       >
         <div>
@@ -1278,7 +1388,7 @@ function AdmissionPdfExportTemplate({
     pagesList.push(
       <div
         key={`pdf-courses-${cIdx}`}
-        className="accounts-pdf-page"
+        className="accounts_pdf_page"
         style={PAGE_STYLE}
       >
         <div>
@@ -1468,7 +1578,7 @@ function AdmissionPdfExportTemplate({
   );
 
   pagesList.push(
-    <div key="pdf-sources" className="accounts-pdf-page" style={PAGE_STYLE}>
+    <div key="pdf-sources" className="accounts_pdf_page" style={PAGE_STYLE}>
       <div>
         {renderPageHeader(
           "3. LEAD SOURCES & SUB-SOURCES BREAKDOWN",
@@ -1671,50 +1781,105 @@ function AdmissionPdfExportTemplate({
                 subSourcesSum > 0
                   ? `${((cnt / subSourcesSum) * 100).toFixed(1)}%`
                   : "0.0%";
+              const domainList = Array.isArray(sub.domainOrigins)
+                ? sub.domainOrigins
+                : [];
               return (
-                <tr
-                  key={sub.name || idx}
-                  style={{
-                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                    borderBottom: "1px solid #e2e8f0",
-                  }}
-                >
-                  <td
+                <React.Fragment key={sub.name || idx}>
+                  <tr
                     style={{
-                      padding: "6px 8px",
-                      textAlign: "center",
-                      color: "#64748b",
-                      fontWeight: 600,
+                      background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
                     }}
                   >
-                    {idx + 1}
-                  </td>
-                  <td style={{ padding: "6px 8px", fontWeight: 700 }}>
-                    {sub.name}
-                  </td>
-                  <td style={{ padding: "6px 8px", color: "#475569" }}>
-                    {sub.parent}
-                  </td>
-                  <td
-                    style={{
-                      padding: "6px 8px",
-                      textAlign: "center",
-                      color: "#475569",
-                    }}
-                  >
-                    {share}
-                  </td>
-                  <td
-                    style={{
-                      padding: "6px 8px",
-                      textAlign: "right",
-                      color: "#059669",
-                      fontWeight: 700,
-                    }}
-                  >
-                    {formatPdfCount(cnt)}
-                  </td>
-                </tr>
+                    <td
+                      style={{
+                        padding: "6px 8px",
+                        textAlign: "center",
+                        color: "#64748b",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {idx + 1}
+                    </td>
+                    <td style={{ padding: "6px 8px", fontWeight: 700 }}>
+                      {sub.name}
+                    </td>
+                    <td style={{ padding: "6px 8px", color: "#475569" }}>
+                      {sub.parent}
+                    </td>
+                    <td
+                      style={{
+                        padding: "6px 8px",
+                        textAlign: "center",
+                        color: "#475569",
+                      }}
+                    >
+                      {share}
+                    </td>
+                    <td
+                      style={{
+                        padding: "6px 8px",
+                        textAlign: "right",
+                        color: "#059669",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {formatPdfCount(cnt)}
+                    </td>
+                  </tr>
+                  {domainList.map((dom) => (
+                    <tr
+                      key={`${sub.name}-dom-${dom.name}`}
+                      style={{
+                        background: "#f8fafc",
+                        borderBottom: "1px solid #e2e8f0",
+                        fontSize: 8.5,
+                      }}
+                    >
+                      <td
+                        style={{
+                          padding: "4px 8px",
+                          textAlign: "center",
+                          color: "#94a3b8",
+                        }}
+                      >
+                        ↳
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 8px 4px 18px",
+                          color: "#334155",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {dom.name}
+                      </td>
+                      <td style={{ padding: "4px 8px", color: "#64748b" }}>
+                        Enquiry Form Origin
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 8px",
+                          textAlign: "center",
+                          color: "#64748b",
+                        }}
+                      >
+                        {dom.share}%
+                      </td>
+                      <td
+                        style={{
+                          padding: "4px 8px",
+                          textAlign: "right",
+                          color: dom.count > 0 ? "#16a34a" : "#64748b",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {formatPdfCount(dom.count)}
+                      </td>
+                    </tr>
+                  ))}
+                </React.Fragment>
               );
             })}
             <tr
@@ -1767,7 +1932,7 @@ function AdmissionPdfExportTemplate({
     pagesList.push(
       <div
         key={`pdf-master-${chunkIdx}`}
-        className="accounts-pdf-page"
+        className="accounts_pdf_page"
         style={PAGE_STYLE}
       >
         <div>
@@ -2690,6 +2855,7 @@ export default function AdmissionReport({
           admission: apiData.admission || {},
           sources: apiData.sources || {},
           sub_sources: apiData.sub_sources || {},
+          domain_origins: apiData.domain_origins || {},
           leadsCount: apiData.leadsCount || { all_leads: 0 },
           courseResult: Array.isArray(apiData.courseResult)
             ? apiData.courseResult
@@ -2824,6 +2990,7 @@ export default function AdmissionReport({
     const admission = reportData?.admission || {};
     const sources = reportData?.sources || {};
     const sub_sources = reportData?.sub_sources || {};
+    const domain_origins = reportData?.domain_origins || {};
     const leadsCount = reportData?.leadsCount || {};
 
     const totalAdmissions = Number(admission.total_count) || 0;
@@ -2935,6 +3102,35 @@ export default function AdmissionReport({
       }))
       .sort((a, b) => b.count - a.count);
 
+    const defaultDomainKeys = [
+      "acte.in",
+      "learnovita.com",
+      "acte.co.in",
+      "acte.courses",
+      "Google Ads",
+      "careerfast.in",
+    ];
+    const allDomainKeys = Array.from(
+      new Set([...defaultDomainKeys, ...Object.keys(domain_origins)]),
+    );
+    const totalDomainOriginsCount = allDomainKeys.reduce(
+      (sum, key) => sum + (Number(domain_origins[key]) || 0),
+      0,
+    );
+    const domainOrigins = allDomainKeys
+      .map((name) => {
+        const count = Number(domain_origins[name]) || 0;
+        return {
+          name,
+          count,
+          share:
+            totalDomainOriginsCount > 0
+              ? ((count / totalDomainOriginsCount) * 100).toFixed(1)
+              : "0.0",
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
     // Sub-sources formatting (Matching PreSalesReport.jsx standard)
     const rawSubSources = [
       {
@@ -2951,6 +3147,7 @@ export default function AdmissionReport({
         name: "Enquiry Form",
         parent: "Website",
         count: Number(sub_sources.enquiry_form) || 0,
+        domainOrigins,
       },
       {
         name: "WhatsApp",
@@ -3006,6 +3203,8 @@ export default function AdmissionReport({
       topCourses,
       leadSources,
       leadSubSources,
+      domainOrigins,
+      totalDomainOriginsCount,
       leadSourcesCount,
       leadSubSourcesCount,
     };
@@ -3325,14 +3524,16 @@ export default function AdmissionReport({
       return;
     }
 
+    const toastKey = "admissions-summary-pdf-export";
     try {
       setIsExporting(true);
-      CommonMessage(
-        "info",
-        "Generating high-resolution Admissions PDF report...",
-      );
+      message.loading({
+        content: "Preparing Admissions Summary PDF...",
+        key: toastKey,
+        duration: 0,
+      });
 
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await new Promise((resolve) => setTimeout(resolve, 80));
 
       if (document.fonts) {
         await document.fonts.ready;
@@ -3342,65 +3543,32 @@ export default function AdmissionReport({
         throw new Error("Export container not ready");
       }
 
-      const pageElements =
-        pdfExportRef.current.querySelectorAll(".accounts-pdf-page");
-      if (!pageElements || pageElements.length === 0) {
+      const filename = `Admissions_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
+      const exported = await exportReportPagesToPdf({
+        rootEl: pdfExportRef.current,
+        filename,
+        logoPath: "/crm.png",
+        onProgress: (curr, total) => {
+          if (curr === 1 || curr === total || curr % 5 === 0) {
+            message.loading({
+              content: `Preparing Admissions Summary PDF (${curr}/${total})...`,
+              key: toastKey,
+              duration: 0,
+            });
+          }
+        },
+      });
+      if (!exported) {
         throw new Error("No PDF pages generated");
       }
 
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "pt",
-        format: "a4",
-        compress: true,
-      });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = pdf.internal.pageSize.getHeight();
-
-      for (let i = 0; i < pageElements.length; i++) {
-        const pageEl = pageElements[i];
-        const canvas = await html2canvas(pageEl, {
-          scale: 1.5,
-          useCORS: false,
-          logging: false,
-          backgroundColor: "#ffffff",
-          windowWidth: 840,
-          removeContainer: true,
-          ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            if (el.classList.contains("accounts-pdf-page") && el !== pageEl) {
-              return true;
-            }
-            if (el.classList.contains("presales_printable_content")) {
-              return true;
-            }
-            if (
-              el.classList.contains("ant-layout-sider") ||
-              el.classList.contains("ant-layout-header")
-            ) {
-              return true;
-            }
-            return false;
-          },
-        });
-
-        const imgData = canvas.toDataURL("image/jpeg", 0.85);
-
-        if (i > 0) {
-          pdf.addPage("a4", "portrait");
-        }
-
-        pdf.addImage(imgData, "JPEG", 0, 0, pdfW, pdfH, undefined, "FAST");
-      }
-
-      const filename = `Admissions_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
-      pdf.save(filename);
-
+      message.destroy(toastKey);
       CommonMessage(
         "success",
         "Admissions PDF report downloaded successfully!",
       );
     } catch (error) {
+      message.destroy(toastKey);
       console.error("PDF export error:", error);
       CommonMessage("error", "Failed to generate PDF report");
     } finally {
@@ -3493,6 +3661,26 @@ export default function AdmissionReport({
       rows.push(["Sub-Source Name", "Parent Channel", "Count"]);
       (admissionReportData.leadSubSources || []).forEach((sub) => {
         rows.push([sub.name, sub.parent, sub.count]);
+      });
+      rows.push([]);
+
+      // 7. Enquiry Form Domain Origins
+      rows.push(["7. ENQUIRY FORM — DOMAIN ORIGINS BREAKDOWN"]);
+      rows.push([
+        "Domain Origin",
+        "Sub-Source",
+        "Parent Channel",
+        "Count",
+        "Share (%)",
+      ]);
+      (admissionReportData.domainOrigins || []).forEach((dom) => {
+        rows.push([
+          dom.name,
+          "Enquiry Form",
+          "Website",
+          dom.count,
+          `${dom.share}%`,
+        ]);
       });
 
       const worksheet = XLSX.utils.aoa_to_sheet(rows);
@@ -4428,19 +4616,193 @@ export default function AdmissionReport({
 
                 <div className="presales_panel_body">
                   <div className="presales_subsource_grid">
-                    {admissionReportData.leadSubSources.map((sub, index) => (
-                      <div key={index} className="presales_subsource_row">
-                        <div className="presales_subsource_name_box">
-                          <span>{sub.name}</span>
-                          <span className="presales_subsource_parent_tag">
-                            {sub.parent}
-                          </span>
+                    {admissionReportData.leadSubSources.map((sub, index) => {
+                      const hasDomains =
+                        Array.isArray(sub.domainOrigins) &&
+                        sub.domainOrigins.length > 0;
+
+                      if (!hasDomains) {
+                        return (
+                          <div
+                            key={sub.name || index}
+                            className="presales_subsource_row"
+                          >
+                            <div className="presales_subsource_name_box">
+                              <span>{sub.name}</span>
+                              <span className="presales_subsource_parent_tag">
+                                {sub.parent}
+                              </span>
+                            </div>
+                            <span className="presales_subsource_count_pill">
+                              {Number(sub.count).toLocaleString("en-IN")} leads
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={sub.name || index}
+                          style={{
+                            borderRadius: 8,
+                            border: "1px solid #e2e8f0",
+                            background: "#f8fafc",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              padding: "8px 12px",
+                              background: "#f8fafc",
+                            }}
+                          >
+                            <div className="presales_subsource_name_box">
+                              <span>{sub.name}</span>
+                              <span className="presales_subsource_parent_tag">
+                                {sub.parent}
+                              </span>
+                            </div>
+                            <span className="presales_subsource_count_pill">
+                              {Number(sub.count).toLocaleString("en-IN")} leads
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              padding: "8px 12px 10px",
+                              background: "#ffffff",
+                              borderTop: "1px solid #e2e8f0",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                marginBottom: 6,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 600,
+                                  color: "#64748b",
+                                }}
+                              >
+                                Domain Origins ({sub.domainOrigins.length})
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 600,
+                                  color: "#64748b",
+                                }}
+                              >
+                                Total:{" "}
+                                {Number(
+                                  admissionReportData.totalDomainOriginsCount ||
+                                    0,
+                                ).toLocaleString("en-IN")}{" "}
+                                leads
+                              </span>
+                            </div>
+
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns:
+                                  "repeat(auto-fill, minmax(180px, 1fr))",
+                                gap: 6,
+                              }}
+                            >
+                              {sub.domainOrigins.map((dom) => {
+                                const isActiveDom = dom.count > 0;
+                                return (
+                                  <div
+                                    key={dom.name}
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "space-between",
+                                      gap: 8,
+                                      padding: "5px 9px",
+                                      borderRadius: 6,
+                                      background: isActiveDom
+                                        ? "#f0fdf4"
+                                        : "#f8fafc",
+                                      border: isActiveDom
+                                        ? "1px solid #bbf7d0"
+                                        : "1px solid #f1f5f9",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        minWidth: 0,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          width: 6,
+                                          height: 6,
+                                          borderRadius: "50%",
+                                          flexShrink: 0,
+                                          background: isActiveDom
+                                            ? "#16a34a"
+                                            : "#cbd5e1",
+                                        }}
+                                      />
+                                      <span
+                                        style={{
+                                          fontSize: "11.5px",
+                                          fontWeight: isActiveDom ? 600 : 500,
+                                          color: isActiveDom
+                                            ? "#1e293b"
+                                            : "#64748b",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                        title={dom.name}
+                                      >
+                                        {dom.name}
+                                      </span>
+                                    </div>
+                                    <span
+                                      style={{
+                                        fontSize: "11px",
+                                        fontWeight: 700,
+                                        padding: "1px 7px",
+                                        borderRadius: 999,
+                                        flexShrink: 0,
+                                        background: isActiveDom
+                                          ? "#dcfce7"
+                                          : "#ffffff",
+                                        color: isActiveDom
+                                          ? "#15803d"
+                                          : "#64748b",
+                                        border: isActiveDom
+                                          ? "1px solid #86efac"
+                                          : "1px solid #e2e8f0",
+                                      }}
+                                    >
+                                      {Number(dom.count).toLocaleString(
+                                        "en-IN",
+                                      )}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
-                        <span className="presales_subsource_count_pill">
-                          {Number(sub.count).toLocaleString("en-IN")} leads
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -4461,7 +4823,7 @@ export default function AdmissionReport({
           zIndex: -1,
           pointerEvents: "none",
           fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+            "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
         {isExporting && (
