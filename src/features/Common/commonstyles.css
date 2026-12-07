@@ -1299,3 +1299,11 @@
 .commonInputfield .ant-picker-input > input {
   font-size: 13px !important;
 }
+
+/* Smooth horizontal table scroll */
+.ant-table-content,
+.ant-table-body,
+.custom-horizontal-scrollbar {
+  scroll-behavior: auto !important;
+  overscroll-behavior-x: contain;
+}

@@ -29,7 +29,7 @@ import {
   HiOutlineSparkles,
 } from "react-icons/hi2";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getFormattedDateString,
 } from "../Common/Validation";
 import { CommonMessage } from "../Common/CommonMessage";
@@ -277,7 +277,7 @@ export default function PostSalesReport({
     if (summaryStartAndEndDate && summaryStartAndEndDate.length === 2) {
       setSelectedDates(summaryStartAndEndDate);
     } else {
-      const dates = getCurrentandPreviousweekDate();
+      const dates = getThisMonthDateRange();
       setSelectedDates(dates);
     }
 
@@ -494,7 +494,7 @@ export default function PostSalesReport({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
 
     const roleConfig = getRoleBasedRegionConfig();

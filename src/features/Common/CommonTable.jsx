@@ -39,6 +39,9 @@ const CommonTable = ({
   const tableWrapperRef = useRef(null);
   const customScrollRef = useRef(null);
   const bottomBoundaryRef = useRef(null);
+  const syncSourceRef = useRef(null);
+  const syncUnlockTimerRef = useRef(null);
+  const syncRafRef = useRef(null);
 
   const [scrollWidth, setScrollWidth] = useState(0);
   const [clientWidth, setClientWidth] = useState(0);
@@ -109,28 +112,55 @@ const CommonTable = ({
     !isBottomVisible &&
     (!floatingScrollOnPageScroll || hasPageScrolled);
 
-  // Sync scroll positions
+  // Sync scroll positions without feedback ping-pong
   useEffect(() => {
     const tableContainer = tableWrapperRef.current;
     const customScroll = customScrollRef.current;
     if (!tableContainer || !customScroll || !showCustomScroll) return;
 
-    const handleTableScroll = (e) => {
-      const nextLeft = e.target.scrollLeft;
-      if (Math.abs(customScroll.scrollLeft - nextLeft) >= 1) {
-        customScroll.scrollLeft = nextLeft;
+    const lockSource = (source) => {
+      syncSourceRef.current = source;
+      if (syncUnlockTimerRef.current) {
+        clearTimeout(syncUnlockTimerRef.current);
       }
+      syncUnlockTimerRef.current = setTimeout(() => {
+        syncSourceRef.current = null;
+        syncUnlockTimerRef.current = null;
+      }, 80);
+    };
+
+    const handleTableScroll = (e) => {
+      if (syncSourceRef.current === "custom") return;
+      lockSource("table");
+      const nextLeft = e.target.scrollLeft;
+      if (syncRafRef.current) {
+        cancelAnimationFrame(syncRafRef.current);
+      }
+      syncRafRef.current = requestAnimationFrame(() => {
+        syncRafRef.current = null;
+        if (Math.abs(customScroll.scrollLeft - nextLeft) >= 1) {
+          customScroll.scrollLeft = nextLeft;
+        }
+      });
     };
 
     const handleCustomScroll = (e) => {
-      const currentScrollEl = getOuterScrollElement(tableContainer);
+      if (syncSourceRef.current === "table") return;
+      lockSource("custom");
       const nextLeft = e.target.scrollLeft;
-      if (
-        currentScrollEl &&
-        Math.abs(currentScrollEl.scrollLeft - nextLeft) >= 1
-      ) {
-        currentScrollEl.scrollLeft = nextLeft;
+      if (syncRafRef.current) {
+        cancelAnimationFrame(syncRafRef.current);
       }
+      syncRafRef.current = requestAnimationFrame(() => {
+        syncRafRef.current = null;
+        const currentScrollEl = getOuterScrollElement(tableContainer);
+        if (
+          currentScrollEl &&
+          Math.abs(currentScrollEl.scrollLeft - nextLeft) >= 1
+        ) {
+          currentScrollEl.scrollLeft = nextLeft;
+        }
+      });
     };
 
     customScroll.addEventListener("scroll", handleCustomScroll, {
@@ -141,6 +171,7 @@ const CommonTable = ({
     if (scrollEl) {
       scrollEl.addEventListener("scroll", handleTableScroll, { passive: true });
       // Sync initial position immediately when custom bar mounts
+      lockSource("table");
       customScroll.scrollLeft = scrollEl.scrollLeft;
     }
 
@@ -155,6 +186,7 @@ const CommonTable = ({
           scrollEl.addEventListener("scroll", handleTableScroll, {
             passive: true,
           });
+          lockSource("table");
           customScroll.scrollLeft = scrollEl.scrollLeft;
         }
       }
@@ -167,8 +199,17 @@ const CommonTable = ({
         scrollEl.removeEventListener("scroll", handleTableScroll);
       }
       observer.disconnect();
+      if (syncRafRef.current) {
+        cancelAnimationFrame(syncRafRef.current);
+        syncRafRef.current = null;
+      }
+      if (syncUnlockTimerRef.current) {
+        clearTimeout(syncUnlockTimerRef.current);
+        syncUnlockTimerRef.current = null;
+      }
+      syncSourceRef.current = null;
     };
-  }, [scrollWidth, clientWidth, isBottomVisible, showCustomScroll]);
+  }, [showCustomScroll]);
 
   // Intersection observer to hide custom scroll when native one is visible
   useEffect(() => {
@@ -396,9 +437,11 @@ const CommonTable = ({
           style={{
             position: "sticky",
             bottom: 0,
-            width: "100%",
+            width: clientWidth > 0 ? clientWidth : "100%",
             overflowX: "auto",
             overflowY: "hidden",
+            scrollBehavior: "auto",
+            overscrollBehaviorX: "contain",
             zIndex: 999,
           }}
         >

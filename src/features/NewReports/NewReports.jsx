@@ -23,7 +23,7 @@ import {
   getUsersByTheirRole,
 } from "../ApiService/action";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   formatIndianNumber,
 } from "../Common/Validation";
 import { useSelector } from "react-redux";
@@ -182,7 +182,7 @@ export default function NewReports() {
   };
 
   const getSaleUsersData = async (sale_role_id) => {
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
     const payload = {
       roles: [sale_role_id],
@@ -289,7 +289,7 @@ export default function NewReports() {
   const handleRefresh = () => {
     setIsRefreshing(true);
     setIsLoading(true);
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
     fetchNewReportsSummary({
       startDate: PreviousAndCurrentDate[0],

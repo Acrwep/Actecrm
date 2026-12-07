@@ -32,7 +32,7 @@ import {
 import { TbReportAnalytics, TbTargetArrow } from "react-icons/tb";
 import { HiOutlineSparkles } from "react-icons/hi2";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getFormattedDateString,
 } from "../Common/Validation";
 import { CommonMessage } from "../Common/CommonMessage";
@@ -602,7 +602,7 @@ export default function PreSalesReports({
     if (summaryStartAndEndDate && summaryStartAndEndDate.length === 2) {
       setSelectedDates(summaryStartAndEndDate);
     } else {
-      const dates = getCurrentandPreviousweekDate();
+      const dates = getThisMonthDateRange();
       setSelectedDates(dates);
     }
 
@@ -636,7 +636,7 @@ export default function PreSalesReports({
       const initialDates =
         summaryStartAndEndDate && summaryStartAndEndDate.length === 2
           ? summaryStartAndEndDate
-          : getCurrentandPreviousweekDate();
+          : getThisMonthDateRange();
       setSelectedDates(initialDates);
       fetchSalesUsersData({
         startDate: initialDates[0],
@@ -1072,7 +1072,7 @@ export default function PreSalesReports({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
 
     const roleConfig = getRoleBasedRegionConfig();

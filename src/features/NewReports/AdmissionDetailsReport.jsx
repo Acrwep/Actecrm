@@ -53,7 +53,7 @@ import CommonTable from "../Common/CommonTable";
 import { CommonMessage } from "../Common/CommonMessage";
 import {
   customizeStartDateAndEndDate,
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getLast3Months,
 } from "../Common/Validation";
 import {
@@ -1099,7 +1099,7 @@ export default function AdmissionDetailsReport({
   const [selectedDates, setSelectedDates] = useState(
     summaryStartAndEndDate && summaryStartAndEndDate.length === 2
       ? summaryStartAndEndDate
-      : getCurrentandPreviousweekDate(),
+      : getThisMonthDateRange(),
   );
   const [dateType, setDateType] = useState("date");
   const [selectedMonths, setSelectedMonths] = useState(() => getLast3Months());
@@ -1314,7 +1314,7 @@ export default function AdmissionDetailsReport({
     const initDates =
       summaryStartAndEndDate && summaryStartAndEndDate.length === 2
         ? summaryStartAndEndDate
-        : getCurrentandPreviousweekDate();
+        : getThisMonthDateRange();
     setSelectedDates(initDates);
 
     const initReg = roleRegionConfig.disabled
@@ -1342,7 +1342,7 @@ export default function AdmissionDetailsReport({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const defaultDates = getCurrentandPreviousweekDate();
+    const defaultDates = getThisMonthDateRange();
     setDateType("date");
     setSelectedMonths(getLast3Months());
     setSelectedDates(defaultDates);
@@ -1390,7 +1390,7 @@ export default function AdmissionDetailsReport({
         endDate: customDates[1],
       });
     } else {
-      const defaultDates = getCurrentandPreviousweekDate();
+      const defaultDates = getThisMonthDateRange();
       setSelectedDates(defaultDates);
       fetchDetailsData({
         dateType: "date",

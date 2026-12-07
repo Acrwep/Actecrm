@@ -25,7 +25,7 @@ import {
 } from "react-icons/hi2";
 import { TbTargetArrow } from "react-icons/tb";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getFormattedDateString,
 } from "../Common/Validation";
 import { CommonMessage } from "../Common/CommonMessage";
@@ -527,7 +527,7 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
     ) {
       datesToUse = summaryStartAndEndDate;
     } else {
-      datesToUse = getCurrentandPreviousweekDate();
+      datesToUse = getThisMonthDateRange();
     }
     setSelectedDates(datesToUse);
 
@@ -550,7 +550,7 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
     setIsLoading(true);
     setCourseFilterType("courseResult");
     setShowAllTopServers(false);
-    const prevAndCurr = getCurrentandPreviousweekDate();
+    const prevAndCurr = getThisMonthDateRange();
     setSelectedDates(prevAndCurr);
 
     const config = getRoleBasedRegionConfig();

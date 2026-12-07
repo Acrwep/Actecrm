@@ -47,7 +47,7 @@ import {
 } from "react-icons/hi2";
 import { TbReportAnalytics, TbTargetArrow } from "react-icons/tb";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getFormattedDateString,
 } from "../Common/Validation";
 import { CommonMessage } from "../Common/CommonMessage";
@@ -3329,10 +3329,7 @@ function AccountsPdfExportTemplate({
                 fontWeight: 800,
               }}
             >
-              <td
-                colSpan={2}
-                style={{ padding: "6px 8px", color: "#1e1b4b" }}
-              >
+              <td colSpan={2} style={{ padding: "6px 8px", color: "#1e1b4b" }}>
                 TOTAL PAYMENT MODES
               </td>
               <td
@@ -3478,10 +3475,7 @@ function AccountsPdfExportTemplate({
                 fontWeight: 800,
               }}
             >
-              <td
-                colSpan={3}
-                style={{ padding: "6px 8px", color: "#1e1b4b" }}
-              >
+              <td colSpan={3} style={{ padding: "6px 8px", color: "#1e1b4b" }}>
                 TOTAL PAYMENT BANKS
               </td>
               <td
@@ -3629,7 +3623,7 @@ export default function AccountsReport({
     if (summaryStartAndEndDate && summaryStartAndEndDate.length === 2) {
       setSelectedDates(summaryStartAndEndDate);
     } else {
-      const dates = getCurrentandPreviousweekDate();
+      const dates = getThisMonthDateRange();
       setSelectedDates(dates);
     }
 
@@ -4004,7 +3998,7 @@ export default function AccountsReport({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
 
     const roleConfig = getRoleBasedRegionConfig();

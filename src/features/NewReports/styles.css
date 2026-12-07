@@ -621,7 +621,7 @@
   font-size: 22px;
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.15;
+  line-height: 1.45;
   letter-spacing: -0.5px;
   margin: 0;
   margin-top: 8px !important;
@@ -2933,4 +2933,37 @@
 
 .accounts_details_table .ant-pagination {
   margin: 14px 18px !important;
+}
+
+.trainer_coverage_strip_scroll {
+  scrollbar-width: thin;
+}
+
+.accounts_details_table .ant-table-column-sorters {
+  gap: 6px;
+}
+
+.accounts_details_table .ant-table-tbody > tr > td.ant-table-cell-fix-right,
+.accounts_details_table .ant-table-tbody > tr > td.ant-table-cell-fix-left {
+  background: #ffffff !important;
+  z-index: 2;
+}
+
+.accounts_details_table
+  .ant-table-tbody
+  > tr:not(.ant-table-measure-row):hover
+  > td.ant-table-cell-fix-right,
+.accounts_details_table
+  .ant-table-tbody
+  > tr:not(.ant-table-measure-row):hover
+  > td.ant-table-cell-fix-left {
+  background: #f8faff !important;
+}
+
+.accounts_details_table .ant-table-thead > tr > th.ant-table-cell-fix-right,
+.accounts_details_table .ant-table-thead > tr > th.ant-table-cell-fix-left,
+.accounts_details_table .ant-table-summary > tr > td.ant-table-cell-fix-right,
+.accounts_details_table .ant-table-summary > tr > td.ant-table-cell-fix-left {
+  background: #f8fafc !important;
+  z-index: 3;
 }

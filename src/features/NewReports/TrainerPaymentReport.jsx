@@ -33,7 +33,9 @@ import {
   FiCalendar,
   FiChevronUp,
   FiChevronDown,
+  FiBarChart2,
 } from "react-icons/fi";
+import TrainerPaymentDetailsReport from "./TrainerPaymentDetailsReport";
 import { FaRupeeSign, FaMoneyBillWave } from "react-icons/fa";
 import {
   HiOutlineClipboardDocumentCheck,
@@ -44,7 +46,7 @@ import {
 } from "react-icons/hi2";
 import { TbReportAnalytics, TbTargetArrow } from "react-icons/tb";
 import {
-  getCurrentandPreviousweekDate,
+  getThisMonthDateRange,
   getFormattedDateString,
   formatIndianNumber,
 } from "../Common/Validation";
@@ -407,6 +409,7 @@ export default function TrainerPaymentReport({
   const [filterBranchOptions, setFilterBranchOptions] = useState([]);
 
   // Loading & Export States
+  const [activeTab, setActiveTab] = useState("summary"); // "summary" | "detailed"
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -474,7 +477,7 @@ export default function TrainerPaymentReport({
     if (summaryStartAndEndDate && summaryStartAndEndDate.length === 2) {
       targetDates = summaryStartAndEndDate;
     } else {
-      targetDates = getCurrentandPreviousweekDate();
+      targetDates = getThisMonthDateRange();
     }
     setSelectedDates(targetDates);
 
@@ -652,7 +655,7 @@ export default function TrainerPaymentReport({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const PreviousAndCurrentDate = getCurrentandPreviousweekDate();
+    const PreviousAndCurrentDate = getThisMonthDateRange();
     setSelectedDates(PreviousAndCurrentDate);
 
     const roleConfig = getRoleBasedRegionConfig();
@@ -670,6 +673,41 @@ export default function TrainerPaymentReport({
       regionId: roleConfig.regionId,
       branchId: null,
     });
+  };
+
+  const handleSwitchTab = (nextTab, updatedFilters = null) => {
+    if (nextTab === "summary" && updatedFilters) {
+      const nextDates =
+        Array.isArray(updatedFilters.selectedDates) &&
+        updatedFilters.selectedDates.length === 2
+          ? updatedFilters.selectedDates
+          : selectedDates;
+      const nextReg =
+        updatedFilters.selectedRegionId !== undefined
+          ? updatedFilters.selectedRegionId
+          : selectedRegionId;
+      const nextBranch =
+        updatedFilters.selectedBranchId !== undefined
+          ? updatedFilters.selectedBranchId
+          : selectedBranchId;
+
+      setSelectedDates(nextDates);
+      setSelectedRegionId(nextReg);
+      setSelectedBranchId(nextBranch);
+
+      if (nextReg) {
+        getBranchesData(nextReg);
+      } else {
+        setFilterBranchOptions([]);
+      }
+
+      fetchTrainerPaymentData({
+        dates: nextDates,
+        regionId: nextReg,
+        branchId: nextBranch,
+      });
+    }
+    setActiveTab(nextTab);
   };
 
   // ---------------------------------------------------------------------------
@@ -895,8 +933,7 @@ export default function TrainerPaymentReport({
       Number(reportCounts.trainer_paid_count) || 0;
     const disbursementPaidCustomerCount =
       Number(reportCounts.customer_paid_count) || 0;
-    const amountDistributed =
-      Number(reportCounts.by_paid_amount) || totalDisbursed;
+    const amountDistributed = Number(reportCounts.by_paid_amount) || 0;
     const rawAvgDays =
       reportCounts.class_mode_avgDays !== undefined &&
       reportCounts.class_mode_avgDays !== null
@@ -1482,12 +1519,24 @@ export default function TrainerPaymentReport({
     },
   ];
 
+  if (activeTab === "detailed") {
+    return (
+      <TrainerPaymentDetailsReport
+        onBack={onBack}
+        onSwitchTab={handleSwitchTab}
+        summaryStartAndEndDate={selectedDates}
+        initialRegionId={selectedRegionId}
+        initialBranchId={selectedBranchId}
+      />
+    );
+  }
+
   return (
     <div className="presales_report_wrapper">
       {/* ====================================================================
           1. Header & Controls (Screen only - excluded from PDF)
           ==================================================================== */}
-      <div className="presales_header_card">
+      <div className="presales_header_card" style={{ marginBottom: 14 }}>
         <div className="presales_header_left">
           {onBack && (
             <Tooltip placement="top" title="Back to Summary">
@@ -1550,6 +1599,26 @@ export default function TrainerPaymentReport({
             </Button>
           </Tooltip>
         </div>
+      </div>
+
+      {/* Top-Level Tabs: Summary | Detailed */}
+      <div className="accounts_main_tabs_bar">
+        <button
+          type="button"
+          className="accounts_main_tab_btn active"
+          onClick={() => setActiveTab("summary")}
+        >
+          <FiBarChart2 size={15} />
+          <span>Summary</span>
+        </button>
+        <button
+          type="button"
+          className="accounts_main_tab_btn"
+          onClick={() => setActiveTab("detailed")}
+        >
+          <FiFileText size={15} />
+          <span>Detailed</span>
+        </button>
       </div>
 
       {/* ====================================================================

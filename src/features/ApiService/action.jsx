@@ -2715,6 +2715,18 @@ export const getTrainerReportsCounts = async (payload) => {
   }
 };
 
+export const getTrainerPaymentsDetailsReportsCounts = async (payload) => {
+  try {
+    const response = await api.post(
+      `/api/getTrainerPaymentsDetailsReportsCounts`,
+      payload,
+    );
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const getServerReportsCounts = async (payload) => {
   try {
     const response = await api.post(`/api/getServerReportsCounts`, payload);
