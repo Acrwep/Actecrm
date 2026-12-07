@@ -1,14 +1,22 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import "./styles.css";
-import { Button, Col, Divider, Row, Tooltip, Skeleton, Dropdown } from "antd";
+import {
+  Button,
+  Col,
+  Divider,
+  Row,
+  Tooltip,
+  Skeleton,
+  Dropdown,
+  message,
+} from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
 import { getBranches, getServerReportsCounts } from "../ApiService/action";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
 import * as XLSX from "xlsx";
 import {
   FiArrowLeft,
+  FiBarChart2,
   FiDownload,
   FiFileText,
   FiTable,
@@ -32,6 +40,830 @@ import { CommonMessage } from "../Common/CommonMessage";
 import moment from "moment";
 import { useSelector } from "react-redux";
 import CommonSelectField from "../Common/CommonSelectField";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
+import ServerDetailsReport from "./ServerDetailsReport";
+
+/**
+ * Off-screen A4 Portrait Executive PDF Export Template for Server Summary Report
+ * Matches TrainerPaymentReport.jsx / AdmissionReport.jsx table pattern
+ */
+function ServerPdfExportTemplate({
+  reportData = {},
+  regionalCardsData = [],
+  selectedDates,
+  selectedRegionId,
+  selectedBranchId,
+  regionOptions = [],
+  filterBranchOptions = [],
+}) {
+  const formatINR = (val) =>
+    `₹${Math.round(Number(val) || 0).toLocaleString("en-IN")}`;
+  const formatCount = (val) =>
+    Math.round(Number(val) || 0).toLocaleString("en-IN");
+
+  const dateStartStr = selectedDates?.[0]
+    ? moment(selectedDates[0]).format("DD MMM YYYY")
+    : "";
+  const dateEndStr = selectedDates?.[1]
+    ? moment(selectedDates[1]).format("DD MMM YYYY")
+    : "";
+  const dateRangeDisplay =
+    dateStartStr && dateEndStr
+      ? `${dateStartStr} - ${dateEndStr}`
+      : "Current Period";
+
+  const normalizeFilterId = (val) => {
+    if (val === null || val === undefined) return "";
+    const trimmed = String(val).trim();
+    return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+  };
+  const activeRegionVal = normalizeFilterId(selectedRegionId);
+  const activeBranchVal = normalizeFilterId(selectedBranchId);
+
+  const matchedRegionObj = activeRegionVal
+    ? (regionOptions || []).find(
+        (r) =>
+          String(r?.id ?? r?.region_id ?? "").trim() === activeRegionVal ||
+          String(r?.name ?? r?.region_name ?? "")
+            .toLowerCase()
+            .trim() === activeRegionVal.toLowerCase(),
+      )
+    : null;
+  const pdfRegionLabel = activeRegionVal
+    ? matchedRegionObj?.name ||
+      matchedRegionObj?.region_name ||
+      (activeRegionVal == "3" ? "Hub" : `Region ${activeRegionVal}`)
+    : "All";
+
+  const matchedBranchObj = activeBranchVal
+    ? (filterBranchOptions || []).find(
+        (b) =>
+          String(b?.id ?? b?.branch_id ?? "").trim() === activeBranchVal ||
+          String(b?.name ?? b?.branch_name ?? "")
+            .toLowerCase()
+            .trim() === activeBranchVal.toLowerCase(),
+      )
+    : null;
+  const pdfBranchLabel = activeBranchVal
+    ? matchedBranchObj?.name ||
+      matchedBranchObj?.branch_name ||
+      `Branch ${activeBranchVal}`
+    : "All";
+
+  const PAGE_STYLE = {
+    width: 800,
+    height: 1130,
+    padding: "30px 36px",
+    background: "#ffffff",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    fontFamily:
+      "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    color: "#0f172a",
+    position: "relative",
+    overflow: "hidden",
+  };
+
+  const renderPageHeader = (title, subtitle, isHero = false) => (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-end",
+        borderBottom: isHero ? "2.5px solid #059669" : "2px solid #059669",
+        paddingBottom: isHero ? 12 : 9,
+        marginBottom: isHero ? 14 : 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <img
+          src="/crm.png"
+          alt="ACTE CRM"
+          style={{
+            height: isHero ? 36 : 30,
+            width: "auto",
+            objectFit: "contain",
+          }}
+        />
+        <div>
+          {!isHero && (
+            <div
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                color: "#059669",
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+              }}
+            >
+              ACTE CRM SERVER ANALYTICS REPORT
+            </div>
+          )}
+          <div
+            style={{
+              fontSize: isHero ? 19 : 14,
+              fontWeight: 800,
+              color: "#0f172a",
+              letterSpacing: "-0.01em",
+              lineHeight: 1.2,
+            }}
+          >
+            {title}
+          </div>
+          <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
+            {subtitle}
+          </div>
+        </div>
+      </div>
+      <div
+        style={{
+          textAlign: "right",
+          fontSize: 9.5,
+          color: "#475569",
+          lineHeight: 1.4,
+        }}
+      >
+        <div style={{ fontWeight: 700, color: "#059669" }}>
+          {dateRangeDisplay}
+        </div>
+        <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 2 }}>
+          Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
+        </div>
+        <div style={{ fontSize: 9, color: "#64748b" }}>
+          Generated: {moment().format("DD MMM YYYY, hh:mm A")}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPageFooter = (pageNum, totalPages) => (
+    <div
+      style={{
+        borderTop: "1px solid #e2e8f0",
+        paddingTop: 6,
+        fontSize: 9,
+        color: "#94a3b8",
+        display: "flex",
+        justifyContent: "space-between",
+      }}
+    >
+      <span>ACTE CRM Server Lifecycle & Financial Summary Report</span>
+      <span>
+        Page {pageNum} of {totalPages}
+      </span>
+    </div>
+  );
+
+  const totalTrans = Number(reportData.all_server_trans_counts) || 0;
+  const totalVal = Number(reportData.all_server_trans_amount) || 0;
+  const totalPurchased = Number(reportData.purchased_server_trans_amount) || 0;
+  const totalIssued =
+    Number(
+      reportData.issude_server_trans_counts ??
+        reportData.issued_server_trans_counts,
+    ) || 0;
+  const totalCustomers = Number(reportData.all_customers) || 0;
+  const issuanceRate =
+    totalTrans > 0 ? ((totalIssued / totalTrans) * 100).toFixed(1) : "0.0";
+  const avgValPerServer = totalTrans > 0 ? totalVal / totalTrans : 0;
+
+  const coreKpiRows = [
+    {
+      label: "Total Server Transactions (Admin Priced)",
+      value: formatCount(totalTrans),
+      detail: `${formatCount(totalCustomers)} unique customers • Avg ${formatINR(avgValPerServer)} / server`,
+      color: "#4f46e5",
+    },
+    {
+      label: "Total Valuation Amount (Admin Priced)",
+      value: formatINR(totalVal),
+      detail: "Gross server valuation raised across requests",
+      color: "#d97706",
+    },
+    {
+      label: "Total Purchased Amount (Finance Spent)",
+      value: formatINR(totalPurchased),
+      detail:
+        totalVal > 0
+          ? `${((totalPurchased / totalVal) * 100).toFixed(1)}% spend vs valuation`
+          : "0.0% spend vs valuation",
+      color: "#0284c7",
+    },
+    {
+      label: "Total Servers Issued to Customers",
+      value: formatCount(totalIssued),
+      detail: `${issuanceRate}% fulfillment rate against ${formatCount(totalTrans)} transactions`,
+      color: "#059669",
+    },
+  ];
+
+  const normalizeCourses = (rawList = [], isCompanyTop10 = false) => {
+    const sorted = [...(Array.isArray(rawList) ? rawList : [])].sort(
+      (a, b) =>
+        (Number(b.serverTrans_counts) || 0) -
+        (Number(a.serverTrans_counts) || 0),
+    );
+    const sliced = isCompanyTop10 ? sorted.slice(0, 10) : sorted;
+    return sliced.map((c, idx) => ({
+      rank: idx + 1,
+      course_id: c.course_id || idx + 1,
+      course_name: c.course_name || "Practice Server Lab",
+      trans_count: Number(c.serverTrans_counts) || 0,
+      raised_amount: Number(c.all_server_trans_amount) || 0,
+      purchased_amount: Number(c.purchased_server_trans_amount) || 0,
+      issued_count:
+        Number(c.issude_server_trans_counts ?? c.issued_server_trans_counts) ||
+        0,
+      demand:
+        idx === 0
+          ? "Highest Demand"
+          : idx <= 2
+            ? "High Demand"
+            : "Consistent",
+    }));
+  };
+
+  const filteredCourseRows = normalizeCourses(
+    reportData?.course_reports || reportData?.courseResult || [],
+    false,
+  );
+  const companyCourseRows = normalizeCourses(
+    reportData?.companies_top_10_courses_server ||
+      reportData?.companies_top_10_courses ||
+      [],
+    true,
+  );
+
+  const renderCourseTable = (
+    rows = [],
+    headerBg = "#065f46",
+    emptyMsg = "No course records found",
+    allSource = rows,
+    showTotal = true,
+  ) => {
+    const totTrans = allSource.reduce((s, r) => s + r.trans_count, 0);
+    const totVal = allSource.reduce((s, r) => s + r.raised_amount, 0);
+    const totPurch = allSource.reduce((s, r) => s + r.purchased_amount, 0);
+    const totIssued = allSource.reduce((s, r) => s + r.issued_count, 0);
+
+    return (
+      <table
+        style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.2 }}
+      >
+        <thead>
+          <tr style={{ background: headerBg, color: "#ffffff" }}>
+            <th style={{ padding: "5.5px 6px", textAlign: "center", width: 34 }}>
+              #
+            </th>
+            <th style={{ padding: "5.5px 6px", textAlign: "left" }}>
+              Course / Server Name
+            </th>
+            <th style={{ padding: "5.5px 6px", textAlign: "right" }}>Trans</th>
+            <th style={{ padding: "5.5px 6px", textAlign: "right" }}>
+              Valuation
+            </th>
+            <th style={{ padding: "5.5px 6px", textAlign: "right" }}>
+              Purchased
+            </th>
+            <th style={{ padding: "5.5px 6px", textAlign: "right" }}>Issued</th>
+            <th style={{ padding: "5.5px 6px", textAlign: "center" }}>
+              Demand
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td
+                colSpan={7}
+                style={{ padding: 14, textAlign: "center", color: "#94a3b8" }}
+              >
+                {emptyMsg}
+              </td>
+            </tr>
+          ) : (
+            <>
+              {rows.map((r, i) => (
+                <tr
+                  key={`${r.course_id}-${r.rank}`}
+                  style={{
+                    background: i % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "center",
+                      color: "#64748b",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {r.rank}
+                  </td>
+                  <td style={{ padding: "4.5px 6px", fontWeight: 700 }}>
+                    {r.course_name}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "right",
+                      color: "#4f46e5",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatCount(r.trans_count)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "right",
+                      color: "#d97706",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {formatINR(r.raised_amount)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "right",
+                      color: "#0284c7",
+                    }}
+                  >
+                    {formatINR(r.purchased_amount)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "right",
+                      color: "#059669",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatCount(r.issued_count)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 6px",
+                      textAlign: "center",
+                      fontSize: 8.5,
+                      color: r.rank === 1 ? "#dc2626" : "#475569",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {r.demand}
+                  </td>
+                </tr>
+              ))}
+              {showTotal && (
+                <tr
+                  style={{
+                    background: "#ecfdf5",
+                    borderTop: `2px solid ${headerBg}`,
+                    fontWeight: 800,
+                  }}
+                >
+                  <td colSpan={2} style={{ padding: "5.5px 6px" }}>
+                    GRAND TOTAL ({allSource.length} Courses)
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 6px",
+                      textAlign: "right",
+                      color: "#4f46e5",
+                    }}
+                  >
+                    {formatCount(totTrans)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 6px",
+                      textAlign: "right",
+                      color: "#d97706",
+                    }}
+                  >
+                    {formatINR(totVal)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 6px",
+                      textAlign: "right",
+                      color: "#0284c7",
+                    }}
+                  >
+                    {formatINR(totPurch)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 6px",
+                      textAlign: "right",
+                      color: "#059669",
+                    }}
+                  >
+                    {formatCount(totIssued)}
+                  </td>
+                  <td />
+                </tr>
+              )}
+            </>
+          )}
+        </tbody>
+      </table>
+    );
+  };
+
+  const pages = [];
+
+  // PAGE 1: Hero Header + 4 KPI Cards + Core KPI Table + Region/Branch Table
+  pages.push(
+    <div key="srv-pdf-p1">
+      {renderPageHeader(
+        "SERVER ANALYTICS & LIFECYCLE REPORT",
+        "Practice Server Transactions, Valuation, Procurement & Regional Distribution",
+        true,
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(4, 1fr)",
+          gap: 10,
+          marginBottom: 12,
+        }}
+      >
+        {[
+          {
+            title: "Server Transactions",
+            val: formatCount(totalTrans),
+            sub: `${formatCount(totalCustomers)} Unique Customers`,
+            bg: "#eef2ff",
+            border: "#c7d2fe",
+            color: "#4338ca",
+          },
+          {
+            title: "Valuation Amount",
+            val: formatINR(totalVal),
+            sub: "Admin Priced Gross Total",
+            bg: "#fffbeb",
+            border: "#fde68a",
+            color: "#b45309",
+          },
+          {
+            title: "Purchased Amount",
+            val: formatINR(totalPurchased),
+            sub: "Finance Vendor Spend",
+            bg: "#f0f9ff",
+            border: "#bae6fd",
+            color: "#0369a1",
+          },
+          {
+            title: "Servers Issued",
+            val: formatCount(totalIssued),
+            sub: `${issuanceRate}% Fulfillment Rate`,
+            bg: "#ecfdf5",
+            border: "#a7f3d0",
+            color: "#047857",
+          },
+        ].map((card) => (
+          <div
+            key={card.title}
+            style={{
+              background: card.bg,
+              border: `1px solid ${card.border}`,
+              borderRadius: 8,
+              padding: "9px 11px",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 8.8,
+                fontWeight: 700,
+                color: "#475569",
+                textTransform: "uppercase",
+              }}
+            >
+              {card.title}
+            </div>
+            <div
+              style={{
+                fontSize: 16,
+                fontWeight: 800,
+                color: card.color,
+                marginTop: 2,
+              }}
+            >
+              {card.val}
+            </div>
+            <div style={{ fontSize: 8.5, color: "#64748b", marginTop: 2 }}>
+              {card.sub}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div
+        style={{
+          padding: "7px 10px",
+          background: "#f0fdf4",
+          border: "1px solid #bbf7d0",
+          borderRadius: 6,
+          fontSize: 9,
+          color: "#065f46",
+          marginBottom: 14,
+          display: "flex",
+          justifyContent: "space-between",
+        }}
+      >
+        <span>
+          <strong>Customer Coverage Note:</strong> Multiple server requests can
+          be raised for a single customer.
+        </span>
+        <strong>Unique Customers: {formatCount(totalCustomers)}</strong>
+      </div>
+
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 800,
+          color: "#0f172a",
+          marginBottom: 6,
+        }}
+      >
+        1. CORE SERVER KPI SUMMARY
+      </div>
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 9.5,
+          marginBottom: 16,
+        }}
+      >
+        <thead>
+          <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+            <th style={{ padding: "6px 8px", textAlign: "left" }}>Metric</th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>Value</th>
+            <th style={{ padding: "6px 8px", textAlign: "left" }}>
+              Operational Benchmark / Notes
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {coreKpiRows.map((row, idx) => (
+            <tr
+              key={row.label}
+              style={{
+                background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <td style={{ padding: "6px 8px", fontWeight: 700 }}>{row.label}</td>
+              <td
+                style={{
+                  padding: "6px 8px",
+                  textAlign: "right",
+                  fontWeight: 800,
+                  color: row.color,
+                }}
+              >
+                {row.value}
+              </td>
+              <td style={{ padding: "6px 8px", color: "#475569" }}>
+                {row.detail}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 800,
+          color: "#0f172a",
+          marginBottom: 6,
+        }}
+      >
+        2. REGION / BRANCH SERVER DISTRIBUTION ({regionalCardsData.length})
+      </div>
+      <table
+        style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.3 }}
+      >
+        <thead>
+          <tr style={{ background: "#1e293b", color: "#ffffff" }}>
+            <th style={{ padding: "6px 8px", textAlign: "left" }}>
+              Division / Card
+            </th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>Trans</th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>
+              Valuation
+            </th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>
+              Purchased
+            </th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>Issued</th>
+            <th style={{ padding: "6px 8px", textAlign: "right" }}>Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {regionalCardsData.length === 0 ? (
+            <tr>
+              <td
+                colSpan={6}
+                style={{ padding: 14, textAlign: "center", color: "#94a3b8" }}
+              >
+                No regional distribution data available
+              </td>
+            </tr>
+          ) : (
+            regionalCardsData.map((r, i) => (
+              <tr
+                key={r.id || i}
+                style={{
+                  background: i === 0 ? "#f0fdf4" : i % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                  fontWeight: i === 0 ? 800 : 500,
+                }}
+              >
+                <td style={{ padding: "5.5px 8px" }}>{r.title}</td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: "#4f46e5",
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatCount(r.totalTransactions)}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: "#d97706",
+                    fontWeight: 600,
+                  }}
+                >
+                  {formatINR(r.raisedAmount)}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: "#0284c7",
+                  }}
+                >
+                  {formatINR(r.purchasedAmount)}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: "#059669",
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatCount(r.issuedCount)}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 8px",
+                    textAlign: "right",
+                    color: "#475569",
+                  }}
+                >
+                  {r.rateLabel}
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>,
+  );
+
+  // PAGE 2+: Filtered Courses + Company-Wide Top 10 Courses
+  if (filteredCourseRows.length <= 14) {
+    pages.push(
+      <div key="srv-pdf-courses">
+        {renderPageHeader(
+          "3. SERVER COURSE BREAKDOWN",
+          "Filtered Courses & Company-Wide Top 10 Best-Selling Courses",
+        )}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            color: "#065f46",
+            marginBottom: 5,
+          }}
+        >
+          3A. Top Best-Selling Courses — Filtered ({filteredCourseRows.length})
+        </div>
+        {renderCourseTable(
+          filteredCourseRows,
+          "#065f46",
+          "No filtered course records found",
+        )}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            color: "#312e81",
+            marginTop: 18,
+            marginBottom: 5,
+          }}
+        >
+          3B. Top 10 Company-Wide Best-Selling Courses ({companyCourseRows.length})
+        </div>
+        {renderCourseTable(
+          companyCourseRows,
+          "#4338ca",
+          "No company-wide course records found",
+        )}
+      </div>,
+    );
+  } else {
+    const chunks = [];
+    for (let i = 0; i < filteredCourseRows.length; i += 28) {
+      chunks.push(filteredCourseRows.slice(i, i + 28));
+    }
+    const lastFitsCompany = chunks[chunks.length - 1].length <= 14;
+    chunks.forEach((chunk, idx) => {
+      const isLast = idx === chunks.length - 1;
+      pages.push(
+        <div key={`srv-pdf-filt-${idx}`}>
+          {renderPageHeader(
+            `3A. TOP BEST-SELLING COURSES (${idx + 1}/${chunks.length})`,
+            `Filtered Course Rankings (${filteredCourseRows.length} Courses)`,
+          )}
+          {renderCourseTable(
+            chunk,
+            "#065f46",
+            "No filtered course records found",
+            filteredCourseRows,
+            isLast,
+          )}
+          {isLast && lastFitsCompany && (
+            <>
+              <div
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  color: "#312e81",
+                  marginTop: 18,
+                  marginBottom: 5,
+                }}
+              >
+                3B. Top 10 Company-Wide Best-Selling Courses (
+                {companyCourseRows.length})
+              </div>
+              {renderCourseTable(
+                companyCourseRows,
+                "#4338ca",
+                "No company-wide course records found",
+              )}
+            </>
+          )}
+        </div>,
+      );
+    });
+    if (!lastFitsCompany) {
+      pages.push(
+        <div key="srv-pdf-company">
+          {renderPageHeader(
+            "3B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES",
+            "Company-Wide Course Demand Benchmark",
+          )}
+          {renderCourseTable(
+            companyCourseRows,
+            "#4338ca",
+            "No company-wide course records found",
+          )}
+        </div>,
+      );
+    }
+  }
+
+  const totalPages = pages.length;
+  return (
+    <div>
+      {pages.map((pageContent, idx) => (
+        <div
+          key={`srv-page-${idx}`}
+          className="accounts_pdf_page"
+          style={PAGE_STYLE}
+        >
+          <div>{pageContent}</div>
+          {renderPageFooter(idx + 1, totalPages)}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /**
  * Dedicated Skeleton Loader for Server Report
@@ -378,7 +1210,8 @@ const getRoleBasedRegionConfig = () => {
 
 export default function ServerReport({ onBack, summaryStartAndEndDate }) {
   const roleRegionConfig = getRoleBasedRegionConfig();
-  const reportContentRef = useRef(null);
+  const pdfExportRef = useRef(null);
+  const [activeTab, setActiveTab] = useState("summary"); // "summary" | "detailed"
 
   // Filter States
   const [selectedDates, setSelectedDates] = useState([]);
@@ -543,6 +1376,43 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
     getServerReportsData(datesToUse[0], datesToUse[1], assignedRegionId, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summaryStartAndEndDate]);
+
+  // Switch between Summary and Detailed tabs while syncing filters
+  const handleSwitchTab = (nextTab, updatedFilters = null) => {
+    if (nextTab === "summary" && updatedFilters) {
+      const nextDates =
+        Array.isArray(updatedFilters.selectedDates) &&
+        updatedFilters.selectedDates.length === 2
+          ? updatedFilters.selectedDates
+          : selectedDates;
+      const nextReg =
+        updatedFilters.selectedRegionId !== undefined
+          ? updatedFilters.selectedRegionId
+          : selectedRegionId;
+      const nextBranch =
+        updatedFilters.selectedBranchId !== undefined
+          ? updatedFilters.selectedBranchId
+          : selectedBranchId;
+
+      setSelectedDates(nextDates);
+      setSelectedRegionId(nextReg);
+      setSelectedBranchId(nextBranch);
+
+      if (nextReg) {
+        getBranchesData(nextReg);
+      } else {
+        setFilterBranchOptions([]);
+      }
+
+      fetchServerData({
+        startDate: nextDates[0],
+        endDate: nextDates[1],
+        regionId: nextReg,
+        branchId: nextBranch,
+      });
+    }
+    setActiveTab(nextTab);
+  };
 
   // Refresh handler
   const handleRefresh = () => {
@@ -858,74 +1728,39 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
   // Export Handlers (PDF & CSV)
   // ---------------------------------------------------------------------------
   const handleDownloadPDF = async () => {
-    if (!reportContentRef.current) return;
+    if (isLoading || !pdfExportRef.current) return;
+    const toastKey = "server-summary-pdf-export";
     setIsExporting(true);
-    CommonMessage("info", "Generating Server Report PDF...");
+    message.loading({
+      content: "Generating Server Report PDF...",
+      key: toastKey,
+      duration: 0,
+    });
 
     try {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      const element = reportContentRef.current;
-
-      const scrollables = element.querySelectorAll(
-        ".admission_subitems_scroll, .presales_funnel_subitems, [class*='scroll']",
-      );
-      scrollables.forEach((el) => {
-        el.scrollTop = 0;
-        el.scrollLeft = 0;
-      });
-
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-        windowWidth: 1280,
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const margin = 5;
-      const printWidth = pageWidth - margin * 2;
-      const printHeight = (canvas.height * printWidth) / canvas.width;
-
-      let position = margin;
-      let heightLeft = printHeight;
-
-      pdf.addImage(
-        imgData,
-        "PNG",
-        margin,
-        position,
-        printWidth,
-        printHeight,
-        undefined,
-        "FAST",
-      );
-      heightLeft -= pageHeight - margin * 2;
-
-      while (heightLeft > 0) {
-        position = heightLeft - printHeight + margin;
-        pdf.addPage();
-        pdf.addImage(
-          imgData,
-          "PNG",
-          margin,
-          position,
-          printWidth,
-          printHeight,
-          undefined,
-          "FAST",
-        );
-        heightLeft -= pageHeight - margin * 2;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (document.fonts) {
+        await document.fonts.ready;
       }
 
       const filename = `Server_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
-      pdf.save(filename);
+      await exportReportPagesToPdf({
+        rootEl: pdfExportRef.current,
+        filename,
+        logoPath: "/crm.png",
+        onProgress: (curr, total) => {
+          message.loading({
+            content: `Generating Server Report PDF (${curr}/${total})...`,
+            key: toastKey,
+            duration: 0,
+          });
+        },
+      });
 
+      message.destroy(toastKey);
       CommonMessage("success", "Server report PDF downloaded successfully!");
     } catch (error) {
+      message.destroy(toastKey);
       console.error("PDF export error:", error);
       CommonMessage("error", "Failed to generate PDF. Please try again.");
     } finally {
@@ -963,7 +1798,9 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
       ]);
       rows.push([
         "Total Servers Issued to Customers",
-        reportData.issude_server_trans_counts || 0,
+        reportData.issude_server_trans_counts ??
+          reportData.issued_server_trans_counts ??
+          0,
       ]);
       rows.push(["Total Customers", reportData.all_customers || 0]);
       rows.push([]);
@@ -990,32 +1827,56 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
       });
       rows.push([]);
 
-      // 3. Top Courses / Servers
-      rows.push([
-        courseFilterType === "company"
-          ? "3. TOP 10 COMPANY-WIDE BEST-SELLING COURSES"
-          : "3. TOP 10 BEST-SELLING COURSES",
-      ]);
-      rows.push([
-        "Rank",
-        "Course / Server Name",
-        "Server Transactions",
-        "Valuation Amount (₹)",
-        "Purchased Amount (₹)",
-        "Servers Issued",
-        "Demand",
-      ]);
-      topServersList.forEach((s) => {
+      const appendCourseCsvSection = (sectionTitle, rawCourses, isTop10) => {
+        const sorted = [...(Array.isArray(rawCourses) ? rawCourses : [])].sort(
+          (a, b) =>
+            (Number(b.serverTrans_counts) || 0) -
+            (Number(a.serverTrans_counts) || 0),
+        );
+        const target = isTop10 ? sorted.slice(0, 10) : sorted;
+        rows.push([sectionTitle]);
         rows.push([
-          s.rank,
-          s.server_name,
-          s.trans_count,
-          s.raised_amount,
-          s.purchased_amount,
-          s.issued_count,
-          s.demand,
+          "Rank",
+          "Course / Server Name",
+          "Server Transactions",
+          "Valuation Amount (₹)",
+          "Purchased Amount (₹)",
+          "Servers Issued",
+          "Demand",
         ]);
-      });
+        target.forEach((c, idx) => {
+          rows.push([
+            idx + 1,
+            c.course_name || "Practice Server Lab",
+            Number(c.serverTrans_counts) || 0,
+            Number(c.all_server_trans_amount) || 0,
+            Number(c.purchased_server_trans_amount) || 0,
+            Number(
+              c.issude_server_trans_counts ?? c.issued_server_trans_counts,
+            ) || 0,
+            idx === 0
+              ? "Highest Demand"
+              : idx <= 2
+                ? "High Demand"
+                : "Consistent",
+          ]);
+        });
+        rows.push([]);
+      };
+
+      // 3A. Filtered Courses + 3B. Company-Wide Top 10 Courses
+      appendCourseCsvSection(
+        "3A. TOP BEST-SELLING COURSES (FILTERED)",
+        reportData?.course_reports || reportData?.courseResult || [],
+        false,
+      );
+      appendCourseCsvSection(
+        "3B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES",
+        reportData?.companies_top_10_courses_server ||
+          reportData?.companies_top_10_courses ||
+          [],
+        true,
+      );
 
       const worksheet = XLSX.utils.aoa_to_sheet(rows);
       const workbook = XLSX.utils.book_new();
@@ -1069,12 +1930,24 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
     },
   ];
 
+  if (activeTab === "detailed") {
+    return (
+      <ServerDetailsReport
+        onBack={onBack}
+        onSwitchTab={handleSwitchTab}
+        summaryStartAndEndDate={selectedDates}
+        initialRegionId={selectedRegionId}
+        initialBranchId={selectedBranchId}
+      />
+    );
+  }
+
   return (
     <div className="presales_report_wrapper">
       {/* ====================================================================
           1. Header & Controls
           ==================================================================== */}
-      <div className="presales_header_card">
+      <div className="presales_header_card" style={{ marginBottom: 14 }}>
         <div className="presales_header_left">
           {onBack && (
             <Tooltip placement="top" title="Back to Summary">
@@ -1142,6 +2015,26 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
             </Button>
           </Tooltip>
         </div>
+      </div>
+
+      {/* Top-Level Tabs: Summary | Detailed */}
+      <div className="accounts_main_tabs_bar">
+        <button
+          type="button"
+          className="accounts_main_tab_btn active"
+          onClick={() => setActiveTab("summary")}
+        >
+          <FiBarChart2 size={15} />
+          <span>Summary</span>
+        </button>
+        <button
+          type="button"
+          className="accounts_main_tab_btn"
+          onClick={() => setActiveTab("detailed")}
+        >
+          <FiFileText size={15} />
+          <span>Detailed</span>
+        </button>
       </div>
 
       {/* ====================================================================
@@ -1216,38 +2109,7 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
       {isLoading ? (
         <ServerReportSkeleton />
       ) : (
-        <div
-          ref={reportContentRef}
-          className={`presales_printable_content ${isExporting ? "is_exporting_pdf" : ""}`}
-        >
-          {/* PDF Dedicated Export Header Banner */}
-          {isExporting && (
-            <div className="presales_pdf_export_banner">
-              <div className="presales_pdf_banner_top">
-                <div>
-                  <h1 className="presales_pdf_banner_title">
-                    ACTE CRM — Server Lifecycle & Financial Analytics Report
-                  </h1>
-                  <p className="presales_pdf_banner_subtitle">
-                    Fulfillment, Valuation Amounts, Procurement Spend, Customer
-                    Issuance & Region-Wise Distribution
-                  </p>
-                </div>
-                <div className="presales_pdf_banner_meta">
-                  <div>
-                    <strong>Period:</strong>{" "}
-                    {selectedDates?.[0]
-                      ? `${moment(selectedDates[0]).format("DD/MM/YYYY")} to ${moment(selectedDates[1]).format("DD/MM/YYYY")}`
-                      : "All Time"}
-                  </div>
-                  <div>
-                    <strong>Generated:</strong>{" "}
-                    {moment().format("DD MMM YYYY, hh:mm A")}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+        <div className="presales_printable_content">
 
           {/* Multi-Customer Note Pill */}
           <div
@@ -1883,6 +2745,31 @@ export default function ServerReport({ onBack, summaryStartAndEndDate }) {
               )}
             </>
           )}
+        </div>
+      )}
+
+      {/* Off-Screen A4 PDF Export Container */}
+      {!isLoading && (
+        <div
+          ref={pdfExportRef}
+          style={{
+            position: "fixed",
+            left: "-10000px",
+            top: 0,
+            pointerEvents: "none",
+            opacity: 1,
+            zIndex: -1,
+          }}
+        >
+          <ServerPdfExportTemplate
+            reportData={reportData}
+            regionalCardsData={regionalCardsData}
+            selectedDates={selectedDates}
+            selectedRegionId={selectedRegionId}
+            selectedBranchId={selectedBranchId}
+            regionOptions={regionOptions}
+            filterBranchOptions={filterBranchOptions}
+          />
         </div>
       )}
     </div>

@@ -2735,3 +2735,15 @@ export const getServerReportsCounts = async (payload) => {
     throw error;
   }
 };
+
+export const getServerDetailsReportsCounts = async (payload) => {
+  try {
+    const response = await api.post(
+      `/api/getServerDetailsReportsCounts`,
+      payload,
+    );
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
