@@ -107,7 +107,6 @@ function AdmissionPdfExportTemplate({
   selectedBranchId,
   regionOptions = [],
   filterBranchOptions = [],
-  courseFilterType = "courseResult",
 }) {
   const formatPdfCount = (val) => {
     const num = Math.round(Number(val) || 0);
@@ -1369,199 +1368,256 @@ function AdmissionPdfExportTemplate({
   });
 
   // ---------------------------------------------------------------------------
-  // SECTION 2: TOP ENROLLED COURSES (Dedicated Page(s))
+  // SECTION 2: TOP ENROLLED COURSES (Filtered + Company-Wide Top 10)
   // ---------------------------------------------------------------------------
-  const coursesList = admissionReportData.topCourses || [];
-  const totalCourseCount = coursesList.reduce(
-    (sum, c) => sum + (Number(c.count) || 0),
-    0,
-  );
-  const COURSES_PER_PAGE = 36;
-  const courseChunks = [];
-  for (let i = 0; i < coursesList.length; i += COURSES_PER_PAGE) {
-    courseChunks.push(coursesList.slice(i, i + COURSES_PER_PAGE));
-  }
-  if (courseChunks.length === 0) courseChunks.push([]);
+  const filteredCoursesList =
+    admissionReportData.filteredCourses || admissionReportData.topCourses || [];
+  const companyTopCoursesList =
+    admissionReportData.companyTop10Courses || [];
 
-  courseChunks.forEach((cChunk, cIdx) => {
-    const isLastCoursePage = cIdx === courseChunks.length - 1;
+  const renderCoursesTable = (chunk, allList, showGrandTotal, emptyMsg, offset = 0) => {
+    const totalCount = allList.reduce(
+      (sum, c) => sum + (Number(c.count) || 0),
+      0,
+    );
+    return (
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 9.5,
+          tableLayout: "fixed",
+        }}
+      >
+        <thead>
+          <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+            <th style={{ padding: "6px 6px", textAlign: "center", width: "10%" }}>
+              Rank
+            </th>
+            <th style={{ padding: "6px 6px", textAlign: "left", width: "58%" }}>
+              Course Name
+            </th>
+            <th style={{ padding: "6px 6px", textAlign: "center", width: "16%" }}>
+              Share %
+            </th>
+            <th style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}>
+              Admissions
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {chunk.length === 0 ? (
+            <tr>
+              <td
+                colSpan={4}
+                style={{
+                  padding: "16px 8px",
+                  textAlign: "center",
+                  color: "#94a3b8",
+                }}
+              >
+                {emptyMsg}
+              </td>
+            </tr>
+          ) : (
+            chunk.map((c, idx) => {
+              const cnt = Number(c.count) || 0;
+              const sharePct =
+                totalCount > 0
+                  ? `${((cnt / totalCount) * 100).toFixed(1)}%`
+                  : "0.0%";
+              return (
+                <tr
+                  key={c.rank || idx}
+                  style={{
+                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "center",
+                      color: "#64748b",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {c.rank || offset + idx + 1}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      fontWeight: 600,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {c.name}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "center",
+                      color: "#475569",
+                    }}
+                  >
+                    {sharePct}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      textAlign: "right",
+                      color: "#4f46e5",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatPdfCount(cnt)}
+                  </td>
+                </tr>
+              );
+            })
+          )}
+
+          {showGrandTotal && allList.length > 0 && (
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td colSpan={2} style={{ padding: "6px 6px", color: "#1e1b4b" }}>
+                GRAND TOTAL ({allList.length} Courses)
+              </td>
+              <td
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                100.0%
+              </td>
+              <td
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "right",
+                  color: "#4f46e5",
+                }}
+              >
+                {formatPdfCount(totalCount)}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    );
+  };
+
+  if (filteredCoursesList.length <= 14) {
     pagesList.push(
       <div
-        key={`pdf-courses-${cIdx}`}
+        key="pdf-courses-combined"
         className="accounts_pdf_page"
         style={PAGE_STYLE}
       >
         <div>
           {renderPageHeader(
-            `2. TOP ENROLLED COURSES${courseChunks.length > 1 ? ` (${cIdx + 1}/${courseChunks.length})` : ""}`,
-            courseFilterType === "company"
-              ? `Company-Wide Overall Course Rankings (${coursesList.length} Courses)`
-              : `Filtered Course Demand Rankings (${coursesList.length} Courses)`,
+            "2. TOP ENROLLED COURSES",
+            "Filtered Rankings & Company-Wide Top 10 Best-Selling Courses",
             "#4f46e5",
           )}
-
-          <table
+          <div
             style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 9.5,
-              tableLayout: "fixed",
+              fontSize: 10,
+              fontWeight: 700,
+              color: "#1e1b4b",
+              marginBottom: 5,
             }}
           >
-            <thead>
-              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-                <th
-                  style={{
-                    padding: "6px 6px",
-                    textAlign: "center",
-                    width: "10%",
-                  }}
-                >
-                  Rank
-                </th>
-                <th
-                  style={{
-                    padding: "6px 6px",
-                    textAlign: "left",
-                    width: "58%",
-                  }}
-                >
-                  Course Name
-                </th>
-                <th
-                  style={{
-                    padding: "6px 6px",
-                    textAlign: "center",
-                    width: "16%",
-                  }}
-                >
-                  Share %
-                </th>
-                <th
-                  style={{
-                    padding: "6px 6px",
-                    textAlign: "right",
-                    width: "16%",
-                  }}
-                >
-                  Admissions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {cChunk.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    style={{
-                      padding: "16px 8px",
-                      textAlign: "center",
-                      color: "#94a3b8",
-                    }}
-                  >
-                    No course enrollment data available
-                  </td>
-                </tr>
-              ) : (
-                cChunk.map((c, idx) => {
-                  const cnt = Number(c.count) || 0;
-                  const sharePct =
-                    totalCourseCount > 0
-                      ? `${((cnt / totalCourseCount) * 100).toFixed(1)}%`
-                      : "0.0%";
-                  return (
-                    <tr
-                      key={c.rank || idx}
-                      style={{
-                        background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                        borderBottom: "1px solid #e2e8f0",
-                      }}
-                    >
-                      <td
-                        style={{
-                          padding: "5px 6px",
-                          textAlign: "center",
-                          color: "#64748b",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {c.rank || cIdx * COURSES_PER_PAGE + idx + 1}
-                      </td>
-                      <td
-                        style={{
-                          padding: "5px 6px",
-                          fontWeight: 600,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {c.name}
-                      </td>
-                      <td
-                        style={{
-                          padding: "5px 6px",
-                          textAlign: "center",
-                          color: "#475569",
-                        }}
-                      >
-                        {sharePct}
-                      </td>
-                      <td
-                        style={{
-                          padding: "5px 6px",
-                          textAlign: "right",
-                          color: "#4f46e5",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {formatPdfCount(cnt)}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-
-              {isLastCoursePage && coursesList.length > 0 && (
-                <tr
-                  style={{
-                    background: "#f5f3ff",
-                    borderTop: "2px solid #4f46e5",
-                    fontWeight: 800,
-                  }}
-                >
-                  <td
-                    colSpan={2}
-                    style={{ padding: "6px 6px", color: "#1e1b4b" }}
-                  >
-                    GRAND TOTAL ({coursesList.length} Courses)
-                  </td>
-                  <td
-                    style={{
-                      padding: "6px 6px",
-                      textAlign: "center",
-                      color: "#1e1b4b",
-                    }}
-                  >
-                    100.0%
-                  </td>
-                  <td
-                    style={{
-                      padding: "6px 6px",
-                      textAlign: "right",
-                      color: "#4f46e5",
-                    }}
-                  >
-                    {formatPdfCount(totalCourseCount)}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+            2A. Filtered Course Demand Rankings ({filteredCoursesList.length} Courses)
+          </div>
+          {renderCoursesTable(
+            filteredCoursesList,
+            filteredCoursesList,
+            true,
+            "No course enrollment data available",
+          )}
+          <div
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: "#1e1b4b",
+              marginTop: 18,
+              marginBottom: 5,
+            }}
+          >
+            2B. Top 10 Company-Wide Best-Selling Courses ({companyTopCoursesList.length} Courses)
+          </div>
+          {renderCoursesTable(
+            companyTopCoursesList,
+            companyTopCoursesList,
+            true,
+            "No company-wide course enrollment data available",
+          )}
         </div>
       </div>,
     );
-  });
+  } else {
+    const COURSES_PER_PAGE = 36;
+    const courseChunks = [];
+    for (let i = 0; i < filteredCoursesList.length; i += COURSES_PER_PAGE) {
+      courseChunks.push(filteredCoursesList.slice(i, i + COURSES_PER_PAGE));
+    }
+    courseChunks.forEach((cChunk, cIdx) => {
+      const isLastCoursePage = cIdx === courseChunks.length - 1;
+      pagesList.push(
+        <div
+          key={`pdf-courses-${cIdx}`}
+          className="accounts_pdf_page"
+          style={PAGE_STYLE}
+        >
+          <div>
+            {renderPageHeader(
+              `2A. TOP ENROLLED COURSES${courseChunks.length > 1 ? ` (${cIdx + 1}/${courseChunks.length})` : ""}`,
+              `Filtered Course Demand Rankings (${filteredCoursesList.length} Courses)`,
+              "#4f46e5",
+            )}
+            {renderCoursesTable(
+              cChunk,
+              filteredCoursesList,
+              isLastCoursePage,
+              "No course enrollment data available",
+              cIdx * COURSES_PER_PAGE,
+            )}
+          </div>
+        </div>,
+      );
+    });
+
+    pagesList.push(
+      <div
+        key="pdf-courses-company"
+        className="accounts_pdf_page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            "2B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES",
+            `Company-Wide Overall Course Rankings (${companyTopCoursesList.length} Courses)`,
+            "#4338ca",
+          )}
+          {renderCoursesTable(
+            companyTopCoursesList,
+            companyTopCoursesList,
+            true,
+            "No company-wide course enrollment data available",
+          )}
+        </div>
+      </div>,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // SECTION 3: LEAD SOURCES & SUB-SOURCES BREAKDOWN (Dedicated Page)
@@ -3015,46 +3071,46 @@ export default function AdmissionReport({
         ? ((totalAdmissions / totalQualifiedLeads) * 100).toFixed(1)
         : "0.0";
 
-    // Top Courses (Filtered or Company-Wide based on courseFilterType)
-    const activeCoursesRaw =
-      courseFilterType === "company"
-        ? reportData?.companies_top_10_courses || []
-        : reportData?.courseResult || [];
+    // Top Courses (Filtered & Company-Wide Top 10)
+    const buildCoursesRankList = (rawArr = [], limit = null) => {
+      const sorted = [...(Array.isArray(rawArr) ? rawArr : [])].sort(
+        (a, b) =>
+          (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+      );
+      const sliced = limit ? sorted.slice(0, limit) : sorted;
+      return sliced.map((c, idx) => {
+        const count = Number(c.customer_count) || 0;
+        const share =
+          totalAdmissions > 0
+            ? Number(((count / totalAdmissions) * 100).toFixed(1))
+            : 0;
+        const rank = idx + 1;
+        const demand =
+          rank === 1
+            ? "🔥 Highest Enrolled"
+            : rank <= 3
+              ? "🔥 High Demand"
+              : "▲ Consistent";
 
-    const sortedCourses = [...activeCoursesRaw].sort(
-      (a, b) =>
-        (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+        return {
+          rank,
+          id: c.course_id || idx,
+          name: c.course_name || "Unknown Course",
+          category: "Technology",
+          count,
+          share,
+          demand,
+        };
+      });
+    };
+
+    const filteredCourses = buildCoursesRankList(reportData?.courseResult);
+    const companyTop10Courses = buildCoursesRankList(
+      reportData?.companies_top_10_courses,
+      10,
     );
-
-    const coursesToMap =
-      courseFilterType === "company"
-        ? sortedCourses.slice(0, 10)
-        : sortedCourses;
-
-    const topCourses = coursesToMap.map((c, idx) => {
-      const count = Number(c.customer_count) || 0;
-      const share =
-        totalAdmissions > 0
-          ? Number(((count / totalAdmissions) * 100).toFixed(1))
-          : 0;
-      const rank = idx + 1;
-      const demand =
-        rank === 1
-          ? "🔥 Highest Enrolled"
-          : rank <= 3
-            ? "🔥 High Demand"
-            : "▲ Consistent";
-
-      return {
-        rank,
-        id: c.course_id || idx,
-        name: c.course_name || "Unknown Course",
-        category: "Technology",
-        count,
-        share,
-        demand,
-      };
-    });
+    const topCourses =
+      courseFilterType === "company" ? companyTop10Courses : filteredCourses;
 
     // Raw Sources (Matching PreSalesReport.jsx standard)
     const rawSources = [
@@ -3201,6 +3257,8 @@ export default function AdmissionReport({
       onlineDailyAverage,
       totalQualifiedLeads,
       topCourses,
+      filteredCourses,
+      companyTop10Courses,
       leadSources,
       leadSubSources,
       domainOrigins,
@@ -3611,8 +3669,8 @@ export default function AdmissionReport({
       ]);
       rows.push([]);
 
-      // 2. Top Courses
-      rows.push(["2. TOP 10 BEST-SELLING COURSES"]);
+      // 2A. Top Courses (Filtered)
+      rows.push(["2A. TOP BEST-SELLING COURSES (FILTERED)"]);
       rows.push([
         "Rank",
         "Course Name",
@@ -3621,10 +3679,32 @@ export default function AdmissionReport({
         "Share (%)",
         "Demand Trend",
       ]);
-      admissionReportData.topCourses.forEach((c) => {
+      (admissionReportData.filteredCourses || []).forEach((c) => {
         rows.push([
           c.rank,
-          c.course_name,
+          c.name,
+          c.category,
+          c.count,
+          `${c.share}%`,
+          c.demand,
+        ]);
+      });
+      rows.push([]);
+
+      // 2B. Top 10 Company-Wide Best-Selling Courses
+      rows.push(["2B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES"]);
+      rows.push([
+        "Rank",
+        "Course Name",
+        "Category",
+        "Admissions",
+        "Share (%)",
+        "Demand Trend",
+      ]);
+      (admissionReportData.companyTop10Courses || []).forEach((c) => {
+        rows.push([
+          c.rank,
+          c.name,
           c.category,
           c.count,
           `${c.share}%`,
@@ -4836,7 +4916,6 @@ export default function AdmissionReport({
             selectedBranchId={selectedBranchId}
             regionOptions={regionOptions}
             filterBranchOptions={filterBranchOptions}
-            courseFilterType={courseFilterType}
           />
         )}
       </div>

@@ -10,12 +10,12 @@ import {
   Dropdown,
   Progress,
   Tag,
+  message,
 } from "antd";
 import { RedoOutlined } from "@ant-design/icons";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
 import { getBranches, getTrainerReportsCounts } from "../ApiService/action";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import { exportReportPagesToPdf } from "./pdfExportHelper";
 import * as XLSX from "xlsx";
 import {
   FiArrowLeft,
@@ -54,6 +54,1523 @@ import { CommonMessage } from "../Common/CommonMessage";
 import CommonSelectField from "../Common/CommonSelectField";
 import moment from "moment";
 import { useSelector } from "react-redux";
+
+/**
+ * Dedicated Off-Screen High-Resolution Table-Based PDF Template
+ * Matches AdmissionReport.jsx / AccountsReport.jsx A4 portrait layout
+ */
+function TrainerPaymentPdfExportTemplate({
+  analytics,
+  reportCounts = {},
+  selectedDates,
+  selectedRegionId,
+  selectedBranchId,
+  regionOptions = [],
+  filterBranchOptions = [],
+}) {
+  const formatINR = (val) => {
+    const num = Math.round(Number(val) || 0);
+    return `₹${num.toLocaleString("en-IN")}`;
+  };
+
+  const formatCount = (val) => {
+    const num = Math.round(Number(val) || 0);
+    return num.toLocaleString("en-IN");
+  };
+
+  const stripEmoji = (text) =>
+    String(text || "")
+      .replace(/[^\x20-\x7E]/g, "")
+      .trim();
+
+  const dateStartStr = selectedDates?.[0]
+    ? moment(selectedDates[0]).format("DD MMM YYYY")
+    : "";
+  const dateEndStr = selectedDates?.[1]
+    ? moment(selectedDates[1]).format("DD MMM YYYY")
+    : "";
+  const dateRangeDisplay =
+    dateStartStr && dateEndStr
+      ? `${dateStartStr} - ${dateEndStr}`
+      : "Current Period";
+
+  const normalizeFilterId = (val) => {
+    if (val === null || val === undefined) return "";
+    const trimmed = String(val).trim();
+    return trimmed && trimmed.toLowerCase() !== "all" ? trimmed : "";
+  };
+  const activeRegionVal = normalizeFilterId(selectedRegionId);
+  const activeBranchVal = normalizeFilterId(selectedBranchId);
+
+  const matchedRegionObj = activeRegionVal
+    ? (regionOptions || []).find(
+        (r) =>
+          String(r?.id ?? r?.region_id ?? r?.value ?? "").trim() ===
+            activeRegionVal ||
+          String(r?.name ?? r?.region_name ?? r?.label ?? r?.region ?? "")
+            .toLowerCase()
+            .trim() === activeRegionVal.toLowerCase(),
+      )
+    : null;
+  const pdfRegionLabel = activeRegionVal
+    ? matchedRegionObj?.name ||
+      matchedRegionObj?.region_name ||
+      matchedRegionObj?.label ||
+      matchedRegionObj?.region ||
+      (activeRegionVal == "3" ? "Hub" : `Region ${activeRegionVal}`)
+    : "All";
+
+  const matchedBranchObj = activeBranchVal
+    ? (filterBranchOptions || []).find(
+        (b) =>
+          String(b?.id ?? b?.branch_id ?? b?.value ?? "").trim() ===
+            activeBranchVal ||
+          String(b?.name ?? b?.branch_name ?? b?.label ?? "")
+            .toLowerCase()
+            .trim() === activeBranchVal.toLowerCase(),
+      )
+    : null;
+  const pdfBranchLabel = activeBranchVal
+    ? matchedBranchObj?.name ||
+      matchedBranchObj?.branch_name ||
+      matchedBranchObj?.label ||
+      `Branch ${activeBranchVal}`
+    : "All";
+
+  const PAGE_STYLE = {
+    width: 800,
+    height: 1130,
+    padding: "32px 36px",
+    background: "#ffffff",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    fontFamily:
+      "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    color: "#0f172a",
+  };
+
+  const renderPageHeader = (
+    title,
+    subtitle = null,
+    accentColor = "#4f46e5",
+    isHero = false,
+  ) => (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        borderBottom: `2px solid ${accentColor}`,
+        paddingBottom: isHero ? 9 : 7,
+        marginBottom: 12,
+      }}
+    >
+      <div
+        style={{ display: "flex", alignItems: "center", gap: isHero ? 10 : 9 }}
+      >
+        <img
+          src="/crm.png"
+          alt="ACTE CRM"
+          style={{
+            width: isHero ? 36 : 28,
+            height: isHero ? 36 : 28,
+            objectFit: "contain",
+            flexShrink: 0,
+          }}
+        />
+        <div>
+          <div
+            style={{
+              fontSize: isHero ? 9 : 8.5,
+              fontWeight: 800,
+              color: "#1e3a8a",
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              marginBottom: 1,
+            }}
+          >
+            ACTE CRM Report
+          </div>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: isHero ? 17 : 15,
+              fontWeight: 800,
+              color: accentColor === "#0f172a" ? "#0f172a" : "#1e1b4b",
+            }}
+          >
+            {title}
+          </h2>
+          {subtitle && (
+            <div
+              style={{
+                fontSize: isHero ? 10.5 : 9.5,
+                color: "#64748b",
+                marginTop: 1,
+              }}
+            >
+              {subtitle}
+            </div>
+          )}
+        </div>
+      </div>
+      <div
+        style={{
+          textAlign: "right",
+          fontSize: isHero ? 10.5 : 9.5,
+          color: "#475569",
+          lineHeight: 1.4,
+        }}
+      >
+        <div style={{ fontWeight: 700, color: "#4f46e5" }}>
+          {dateRangeDisplay}
+        </div>
+        <div style={{ fontSize: 10, color: "#64748b", marginTop: "2px" }}>
+          Region: {pdfRegionLabel} &bull; Branch: {pdfBranchLabel}
+        </div>
+        <div style={{ fontSize: 9.5, color: "#64748b", marginTop: "1px" }}>
+          Generated: {moment().format("DD MMM YYYY, hh:mm A")}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPageFooter = (pageNum, totalPages) => (
+    <div
+      style={{
+        borderTop: "1px solid #e2e8f0",
+        paddingTop: 6,
+        fontSize: 9,
+        color: "#94a3b8",
+        display: "flex",
+        justifyContent: "space-between",
+      }}
+    >
+      <span>ACTE CRM Trainer Payments Summary Report</span>
+      <span>
+        Page {pageNum} of {totalPages}
+      </span>
+    </div>
+  );
+
+  const pagesList = [];
+
+  // ---------------------------------------------------------------------------
+  // PAGE 1: Executive Overview (4 KPI Cards + Executive Summary & Paid-Date Tables)
+  // ---------------------------------------------------------------------------
+  const executiveSummaryRows = [
+    {
+      label: "Total Payout Claimed",
+      count: `${formatCount(analytics.totalClaimsCount)} claims`,
+      amount: formatINR(analytics.totalPayoutClaimed),
+      share: "100.0%",
+      detail: `Avg ${formatINR(analytics.claimedAvg)}/claim • ${formatINR(analytics.claimedDailyAvg)}/day`,
+      color: "#4f46e5",
+    },
+    {
+      label: "Total Disbursed (Paid)",
+      count: `${formatCount(analytics.paidCount)} payouts`,
+      amount: formatINR(analytics.totalDisbursed),
+      share: `${analytics.payoutRealizationRate}% Realized`,
+      detail: `${analytics.paidCountRate}% claims paid • ${formatINR(analytics.disbursedDailyAvg)}/day`,
+      color: "#059669",
+    },
+    {
+      label: "Balance / Pending Payout",
+      count: `${formatCount(analytics.balanceCount)} pending`,
+      amount: formatINR(analytics.balanceAmount),
+      share: `${analytics.balanceCountRate}% Pending`,
+      detail: `Daily avg ${formatINR(analytics.balanceDailyAvg)}/day`,
+      color: "#dc2626",
+    },
+    {
+      label: "Ready to Pay (Finance)",
+      count: `${formatCount(analytics.readyToPayCount)} of ${formatCount(analytics.balanceCount)}`,
+      amount: formatINR(analytics.readyToPayAmount),
+      share: `${analytics.balanceShareReadyToPay}% of Bal.`,
+      detail: `Daily avg ${formatINR(analytics.readyToPayDailyAvg)}/day`,
+      color: "#0284c7",
+    },
+    {
+      label: "Unapproved Claims (Requested)",
+      count: `${formatCount(analytics.requestedCount)} of ${formatCount(analytics.balanceCount)}`,
+      amount: formatINR(analytics.claimedAmount),
+      share: `${analytics.balanceShareClaimed}% of Bal.`,
+      detail: `Daily avg ${formatINR(analytics.awaitingApprovalDailyAvg)}/day`,
+      color: "#7c3aed",
+    },
+    {
+      label: "Unclaimed Links Sent",
+      count: `${formatCount(analytics.linkSentCount)} of ${formatCount(analytics.balanceCount)}`,
+      amount: formatINR(analytics.linkSentAmount),
+      share: `${analytics.balanceShareUnclaimed}% of Bal.`,
+      detail: `Daily avg ${formatINR(analytics.linkSentDailyAvg)}/day`,
+      color: "#d97706",
+    },
+    {
+      label: "Trainers Reach (Bill-Raised)",
+      count: `${formatCount(analytics.trainersPaidCount)} Paid / ${formatCount(analytics.notPaidTotalTrainerCount)} Pending`,
+      amount: `${formatCount(analytics.totalTrainersCount)} Trainers`,
+      share: `${analytics.paidTrainerRate}% Paid`,
+      detail: `Avg ${analytics.paidTrainersDailyAvg} trainers / day`,
+      color: "#0284c7",
+    },
+    {
+      label: "Customers Reach (Bill-Raised)",
+      count: `${formatCount(analytics.customersPaidCount)} Paid / ${formatCount(analytics.notPaidTotalCustomerCount)} Pending`,
+      amount: `${formatCount(analytics.totalCustomersCount)} Customers`,
+      share: `${analytics.paidCustomerRate}% Paid`,
+      detail: `Avg ${analytics.paidCustomersDailyAvg} customers / day`,
+      color: "#7c3aed",
+    },
+  ];
+
+  const paidDateReachRows = [
+    {
+      label: "Trainers Paid (Paid Date)",
+      value: formatCount(analytics.disbursementPaidTrinerCount),
+      benchmark: "Actual Paid Date",
+      note: "Unique trainers paid within selected paid date range",
+      color: "#0284c7",
+    },
+    {
+      label: "Customers Paid (Paid Date)",
+      value: formatCount(analytics.disbursementPaidCustomerCount),
+      benchmark: "Actual Paid Date",
+      note: "Unique learners covered by paid transactions in range",
+      color: "#7c3aed",
+    },
+    {
+      label: "Amount Distributed (Paid Date)",
+      value: formatINR(analytics.amountDistributed),
+      benchmark: `${formatINR(analytics.amountDistributedDailyAvg)} / day`,
+      note: "Actual trainer disbursements released within paid date range",
+      color: "#059669",
+    },
+    {
+      label: "Average Payout TAT & SLA",
+      value: `${analytics.averageDaysTaken || 0} days`,
+      benchmark: `${analytics.onTimeRate || 0}% On-Time`,
+      note: "SLA Targets: Online 14 Days / Classroom 5 Days",
+      color: "#4f46e5",
+    },
+  ];
+
+  pagesList.push(
+    <div key="tp-pdf-overview" className="accounts_pdf_page" style={PAGE_STYLE}>
+      <div>
+        {renderPageHeader(
+          "TRAINER PAYMENTS SUMMARY REPORT",
+          "Executive Payout Liability, Beneficiary Reach & Compliance Summary",
+          "#4f46e5",
+          true,
+        )}
+
+        {/* 4 KPI Cards */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 6,
+            marginBottom: 14,
+          }}
+        >
+          {[
+            {
+              label: "TOTAL PAYOUT CLAIMED",
+              val: formatINR(analytics.totalPayoutClaimed),
+              sub: `${formatCount(analytics.totalClaimsCount)} Claims`,
+              color: "#4f46e5",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "TOTAL DISBURSED (PAID)",
+              val: formatINR(analytics.totalDisbursed),
+              sub: `${analytics.paidCountRate}% Paid • ${formatCount(analytics.paidCount)} Payouts`,
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+            {
+              label: "BALANCE / PENDING PAYOUT",
+              val: formatINR(analytics.balanceAmount),
+              sub: `${analytics.balanceCountRate}% Pending • ${formatCount(analytics.balanceCount)} Claims`,
+              color: "#dc2626",
+              bg: "#fef2f2",
+            },
+            {
+              label: "PAID-DATE DISTRIBUTED",
+              val: formatINR(analytics.amountDistributed),
+              sub: `${formatCount(analytics.disbursementPaidTrinerCount)} Trainers • ${formatCount(analytics.disbursementPaidCustomerCount)} Cust`,
+              color: "#0284c7",
+              bg: "#f0f9ff",
+            },
+          ].map((k) => (
+            <div
+              key={k.label}
+              style={{
+                background: k.bg,
+                padding: "7px 9px",
+                borderRadius: 6,
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 7.5,
+                  fontWeight: 700,
+                  color: "#475569",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {k.label}
+              </div>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                  color: k.color,
+                  marginTop: 2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {k.val}
+              </div>
+              <div style={{ fontSize: 7.5, color: "#64748b", marginTop: 1 }}>
+                {k.sub}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Table 1: Executive Payout & Beneficiary Summary */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          1. Executive Payout & Beneficiary Reach Summary (Bill-Raised Date)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+            marginBottom: 18,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "26%" }}
+              >
+                Metric Section
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Amount / Total
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "21%",
+                }}
+              >
+                Count / Status Split
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "13%",
+                }}
+              >
+                Share / Rate
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "24%" }}
+              >
+                Daily Avg & Notes
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {executiveSummaryRows.map((row, idx) => (
+              <tr
+                key={row.label}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  {row.label}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    color: row.color,
+                    fontWeight: 700,
+                  }}
+                >
+                  {row.amount}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    color: "#334155",
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.count}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    color: "#475569",
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.share}
+                </td>
+                <td style={{ padding: "6px 6px", color: "#475569" }}>
+                  {row.detail}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* Table 2: Disbursement Reach & Turnaround (Paid Date) */}
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          2. Disbursement Reach & Turnaround Performance (Paid-Date Activity)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "28%" }}
+              >
+                Disbursement Metric
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Value / Count
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "20%",
+                }}
+              >
+                Daily Avg / SLA
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "36%" }}
+              >
+                Benchmark & Coverage Description
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {paidDateReachRows.map((row, idx) => (
+              <tr
+                key={row.label}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  {row.label}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    color: row.color,
+                    fontWeight: 700,
+                  }}
+                >
+                  {row.value}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    color: "#334155",
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.benchmark}
+                </td>
+                <td style={{ padding: "6px 6px", color: "#475569" }}>
+                  {row.note}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // PAGE 2: Payment Claim Lifecycle Funnel + Commercial & Training Mode Split
+  // ---------------------------------------------------------------------------
+  const funnelRows = [
+    {
+      stage: "1. Link Sent (Unclaimed)",
+      count: analytics.linkSentCount,
+      amount: analytics.linkSentAmount,
+      rate:
+        analytics.totalClaimsCount > 0
+          ? `${((analytics.linkSentCount / analytics.totalClaimsCount) * 100).toFixed(1)}% of Total`
+          : "0.0%",
+      notes: "Payout links generated awaiting trainer submission",
+      color: "#64748b",
+    },
+    {
+      stage: "2. Links Dispatched",
+      count: analytics.linksDispatchedCount,
+      amount: analytics.linksDispatchedAmount,
+      rate: "100.0% Base",
+      notes: "Total active payout links dispatched across cohort",
+      color: "#0284c7",
+    },
+    {
+      stage: "3. Claims Submitted",
+      count: analytics.claimSubmittedCount,
+      amount: analytics.claimSubmittedAmount,
+      rate:
+        analytics.linksDispatchedCount > 0
+          ? `${((analytics.claimSubmittedCount / analytics.linksDispatchedCount) * 100).toFixed(1)}% Conv.`
+          : "0.0%",
+      notes: "Claims submitted and awaiting approval / finance release",
+      color: "#d97706",
+    },
+    {
+      stage: "4. Approved Claims (Finance Queue)",
+      count: analytics.approvedClaimsCount,
+      amount: analytics.approvedClaimsAmount,
+      rate:
+        analytics.linksDispatchedCount > 0
+          ? `${((analytics.approvedClaimsCount / analytics.linksDispatchedCount) * 100).toFixed(1)}% Conv.`
+          : "0.0%",
+      notes: "Coordinator-verified claims approved for payout",
+      color: "#7c3aed",
+    },
+    {
+      stage: "5. Disbursed (Paid)",
+      count: analytics.paidCount,
+      amount: analytics.totalDisbursed,
+      rate: `${analytics.payoutRealizationRate}% Realized`,
+      notes: "Completed trainer payouts settled in selected cohort",
+      color: "#059669",
+    },
+  ];
+
+  const totalCommercialMode =
+    (analytics.payPerHeadAmount || 0) + (analytics.batchAmount || 0);
+  const totalDeliveryMode =
+    (analytics.onlineAmount || 0) + (analytics.classroomAmount || 0);
+
+  const splitRows = [
+    {
+      name: "Pay Per Head (PPH)",
+      category: "Commercial Model",
+      countLabel: `${formatCount(analytics.payPerHeadCount)} claims`,
+      amount: analytics.payPerHeadAmount,
+      share:
+        totalCommercialMode > 0
+          ? `${((analytics.payPerHeadAmount / totalCommercialMode) * 100).toFixed(1)}%`
+          : "0.0%",
+      benchmark:
+        analytics.payPerHeadCount > 0
+          ? `${formatINR(analytics.payPerHeadAmount / analytics.payPerHeadCount)} avg / claim`
+          : "₹0 avg",
+      color: "#0284c7",
+    },
+    {
+      name: "Batch Model",
+      category: "Commercial Model",
+      countLabel: `${formatCount(analytics.batchCount)} batches`,
+      amount: analytics.batchAmount,
+      share:
+        totalCommercialMode > 0
+          ? `${((analytics.batchAmount / totalCommercialMode) * 100).toFixed(1)}%`
+          : "0.0%",
+      benchmark:
+        analytics.batchCount > 0
+          ? `${formatINR(analytics.batchAmount / analytics.batchCount)} avg / batch`
+          : "₹0 avg",
+      color: "#7c3aed",
+    },
+    {
+      name: "Online Training",
+      category: "Delivery Mode",
+      countLabel: `${formatCount(analytics.onlineCount)} learners`,
+      amount: analytics.onlineAmount,
+      share:
+        totalDeliveryMode > 0
+          ? `${((analytics.onlineAmount / totalDeliveryMode) * 100).toFixed(1)}%`
+          : "0.0%",
+      benchmark: "14 Days SLA Target",
+      color: "#0284c7",
+    },
+    {
+      name: "Classroom Training",
+      category: "Delivery Mode",
+      countLabel: `${formatCount(analytics.classroomCount)} learners`,
+      amount: analytics.classroomAmount,
+      share:
+        totalDeliveryMode > 0
+          ? `${((analytics.classroomAmount / totalDeliveryMode) * 100).toFixed(1)}%`
+          : "0.0%",
+      benchmark: "5 Days SLA Target",
+      color: "#d97706",
+    },
+  ];
+
+  pagesList.push(
+    <div key="tp-pdf-pipeline" className="accounts_pdf_page" style={PAGE_STYLE}>
+      <div>
+        {renderPageHeader(
+          "2. CLAIM LIFECYCLE & DELIVERY SPLIT",
+          "5-Stage Disbursement Pipeline, Commercial Frameworks & Training Modes",
+          "#4f46e5",
+        )}
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Payment Claim & Disbursement Lifecycle (Funnel Milestones)
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+            marginBottom: 18,
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "26%" }}
+              >
+                Lifecycle Stage
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                Claims
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Amount (₹)
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "16%",
+                }}
+              >
+                Conversion / Share
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "30%" }}
+              >
+                Stage Summary
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {funnelRows.map((row, idx) => (
+              <tr
+                key={row.stage}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  {row.stage}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    fontWeight: 700,
+                    color: "#334155",
+                  }}
+                >
+                  {formatCount(row.count)}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    fontWeight: 700,
+                    color: row.color,
+                  }}
+                >
+                  {formatINR(row.amount)}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: "#475569",
+                  }}
+                >
+                  {row.rate}
+                </td>
+                <td style={{ padding: "6px 6px", color: "#475569" }}>
+                  {row.notes}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginBottom: 6,
+          }}
+        >
+          Commercial Model & Training Delivery Split
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#4338ca", color: "#ffffff" }}>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "24%" }}
+              >
+                Model / Delivery Mode
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "18%" }}
+              >
+                Category
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "16%",
+                }}
+              >
+                Volume
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "16%" }}
+              >
+                Total Amount
+              </th>
+              <th
+                style={{
+                  padding: "6px 6px",
+                  textAlign: "center",
+                  width: "10%",
+                }}
+              >
+                Share %
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "left", width: "16%" }}
+              >
+                Avg / SLA
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {splitRows.map((row, idx) => (
+              <tr
+                key={row.name}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "6px 6px", fontWeight: 700 }}>
+                  {row.name}
+                </td>
+                <td style={{ padding: "6px 6px", color: "#475569" }}>
+                  {row.category}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.countLabel}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "right",
+                    fontWeight: 700,
+                    color: row.color,
+                  }}
+                >
+                  {formatINR(row.amount)}
+                </td>
+                <td
+                  style={{
+                    padding: "6px 6px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.share}
+                </td>
+                <td style={{ padding: "6px 6px", color: "#475569" }}>
+                  {row.benchmark}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTION 3: TOP BEST-SELLING COURSES (Filtered + Company-Wide Top 10)
+  // ---------------------------------------------------------------------------
+  const mapCoursesList = (rawArr = [], limit = null) => {
+    const sorted = [...(Array.isArray(rawArr) ? rawArr : [])].sort(
+      (a, b) =>
+        (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+        (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+    );
+    const sliced = limit ? sorted.slice(0, limit) : sorted;
+    return sliced.map((c, idx) => {
+      const rank = idx + 1;
+      return {
+        id: c.course_id || rank,
+        rank,
+        name: c.course_name || "Unknown Course",
+        payment_count: Number(c.payment_count) || 0,
+        customer_count: Number(c.customer_count) || 0,
+        demand:
+          rank === 1
+            ? "Highest Demand"
+            : rank <= 3
+              ? "High Demand"
+              : "Consistent",
+      };
+    });
+  };
+
+  const filteredCoursesList = mapCoursesList(reportCounts?.courseResult);
+  const companyTopCoursesList = mapCoursesList(
+    reportCounts?.companies_top_10_courses,
+    10,
+  );
+
+  const renderCoursesTable = (list, emptyMsg) => {
+    const totPayments = list.reduce((s, c) => s + (c.payment_count || 0), 0);
+    const totStudents = list.reduce((s, c) => s + (c.customer_count || 0), 0);
+    return (
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 9,
+          tableLayout: "fixed",
+        }}
+      >
+        <thead>
+          <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "center", width: "8%" }}
+            >
+              Rank
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "left", width: "42%" }}
+            >
+              Course Name
+            </th>
+            <th
+              style={{
+                padding: "5.5px 5px",
+                textAlign: "center",
+                width: "18%",
+              }}
+            >
+              Demand Indicator
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "right", width: "12%" }}
+            >
+              Students
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "right", width: "10%" }}
+            >
+              Share %
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "right", width: "10%" }}
+            >
+              Payments
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.length === 0 ? (
+            <tr>
+              <td
+                colSpan={6}
+                style={{
+                  padding: "14px",
+                  textAlign: "center",
+                  color: "#94a3b8",
+                }}
+              >
+                {emptyMsg}
+              </td>
+            </tr>
+          ) : (
+            <>
+              {list.map((c, idx) => {
+                const sharePct =
+                  totPayments > 0
+                    ? `${((c.payment_count / totPayments) * 100).toFixed(1)}%`
+                    : "0.0%";
+                return (
+                  <tr
+                    key={c.id || idx}
+                    style={{
+                      background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        textAlign: "center",
+                        fontWeight: 700,
+                        color: "#4338ca",
+                      }}
+                    >
+                      #{c.rank}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        fontWeight: 600,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {c.name}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        textAlign: "center",
+                        color: "#475569",
+                        fontSize: 8.5,
+                      }}
+                    >
+                      {c.demand}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        textAlign: "right",
+                        color: "#0284c7",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {formatCount(c.customer_count)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        textAlign: "right",
+                        color: "#475569",
+                      }}
+                    >
+                      {sharePct}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4.5px 5px",
+                        textAlign: "right",
+                        color: "#4f46e5",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {formatCount(c.payment_count)}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr
+                style={{
+                  background: "#f5f3ff",
+                  borderTop: "2px solid #4f46e5",
+                  fontWeight: 800,
+                }}
+              >
+                <td
+                  colSpan={3}
+                  style={{ padding: "5.5px 5px", color: "#1e1b4b" }}
+                >
+                  GRAND TOTAL ({list.length} Courses)
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 5px",
+                    textAlign: "right",
+                    color: "#0284c7",
+                  }}
+                >
+                  {formatCount(totStudents)}
+                </td>
+                <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
+                  {totPayments > 0 ? "100.0%" : "0.0%"}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 5px",
+                    textAlign: "right",
+                    color: "#4f46e5",
+                  }}
+                >
+                  {formatCount(totPayments)}
+                </td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+    );
+  };
+
+  if (filteredCoursesList.length <= 14) {
+    pagesList.push(
+      <div
+        key="tp-pdf-courses-combined"
+        className="accounts_pdf_page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            "3. TOP BEST-SELLING COURSES",
+            "Filtered Rankings & Company-Wide Top 10 Courses",
+            "#4f46e5",
+          )}
+          <div
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: "#1e1b4b",
+              marginBottom: 5,
+            }}
+          >
+            3A. Top Best-Selling Courses — Filtered (
+            {filteredCoursesList.length})
+          </div>
+          {renderCoursesTable(
+            filteredCoursesList,
+            "No course payment data found for the selected criteria.",
+          )}
+          <div
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: "#1e1b4b",
+              marginTop: 16,
+              marginBottom: 5,
+            }}
+          >
+            3B. Top 10 Company-Wide Best-Selling Courses (
+            {companyTopCoursesList.length})
+          </div>
+          {renderCoursesTable(
+            companyTopCoursesList,
+            "No company-wide course payment data available.",
+          )}
+        </div>
+      </div>,
+    );
+  } else {
+    const ROWS_PER_PAGE = 34;
+    for (let i = 0; i < filteredCoursesList.length; i += ROWS_PER_PAGE) {
+      const cChunk = filteredCoursesList.slice(i, i + ROWS_PER_PAGE);
+      const pageNum = Math.floor(i / ROWS_PER_PAGE) + 1;
+      const totalCChunks = Math.ceil(
+        filteredCoursesList.length / ROWS_PER_PAGE,
+      );
+      pagesList.push(
+        <div
+          key={`tp-pdf-courses-${pageNum}`}
+          className="accounts_pdf_page"
+          style={PAGE_STYLE}
+        >
+          <div>
+            {renderPageHeader(
+              `3A. TOP BEST-SELLING COURSES${totalCChunks > 1 ? ` (${pageNum}/${totalCChunks})` : ""}`,
+              `Filtered Course Payment Rankings (${filteredCoursesList.length} Courses)`,
+              "#4f46e5",
+            )}
+            {renderCoursesTable(
+              cChunk,
+              "No course payment data found for the selected criteria.",
+            )}
+          </div>
+        </div>,
+      );
+    }
+    pagesList.push(
+      <div
+        key="tp-pdf-courses-company"
+        className="accounts_pdf_page"
+        style={PAGE_STYLE}
+      >
+        <div>
+          {renderPageHeader(
+            "3B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES",
+            `Company-Wide Overall Course Demand (${companyTopCoursesList.length} Courses)`,
+            "#4338ca",
+          )}
+          {renderCoursesTable(
+            companyTopCoursesList,
+            "No company-wide course payment data available.",
+          )}
+        </div>
+      </div>,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // SECTION 4: TOP 10 TRAINERS LEADERBOARD (By Disbursed Amount & By Payment Count)
+  // ---------------------------------------------------------------------------
+  const mapTrainersList = (mode) => {
+    const rawArr = Array.isArray(reportCounts?.top_10_trainers)
+      ? reportCounts.top_10_trainers
+      : [];
+    const sorted = [...rawArr].sort((a, b) => {
+      if (mode === "payments") {
+        return (
+          (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+          (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0)
+        );
+      }
+      return (
+        (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0) ||
+        (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0)
+      );
+    });
+    return sorted.slice(0, 10).map((t, idx) => {
+      const rank = idx + 1;
+      return {
+        id: t.trainer_id || rank,
+        rank,
+        trainer_name: t.trainer_name || "Trainer",
+        course_name: t.course_name || "Course",
+        payment_count: Number(t.payment_count) || 0,
+        paid_amount: Number(t.paid_amount) || 0,
+        demand:
+          rank === 1
+            ? "Top Remuneration"
+            : rank <= 3
+              ? "Star Trainer"
+              : "High Performer",
+      };
+    });
+  };
+
+  const trainersByAmountList = mapTrainersList("amount");
+  const trainersByPaymentsList = mapTrainersList("payments");
+
+  const renderTrainersTable = (list, accentBg, accentColor) => {
+    const totAmt = list.reduce((s, t) => s + (t.paid_amount || 0), 0);
+    const totCnt = list.reduce((s, t) => s + (t.payment_count || 0), 0);
+    return (
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 9,
+          tableLayout: "fixed",
+        }}
+      >
+        <thead>
+          <tr style={{ background: accentBg, color: "#ffffff" }}>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "center", width: "8%" }}
+            >
+              Rank
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "left", width: "26%" }}
+            >
+              Trainer Name
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "left", width: "24%" }}
+            >
+              Course / Specialization
+            </th>
+            <th
+              style={{
+                padding: "5.5px 5px",
+                textAlign: "center",
+                width: "16%",
+              }}
+            >
+              Tier
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "right", width: "10%" }}
+            >
+              Payments
+            </th>
+            <th
+              style={{ padding: "5.5px 5px", textAlign: "right", width: "16%" }}
+            >
+              Disbursed Amount
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.length === 0 ? (
+            <tr>
+              <td
+                colSpan={6}
+                style={{
+                  padding: "14px",
+                  textAlign: "center",
+                  color: "#94a3b8",
+                }}
+              >
+                No trainer payout data found for the selected criteria.
+              </td>
+            </tr>
+          ) : (
+            <>
+              {list.map((t, idx) => (
+                <tr
+                  key={t.id || idx}
+                  style={{
+                    background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      textAlign: "center",
+                      fontWeight: 700,
+                      color: accentColor,
+                    }}
+                  >
+                    #{t.rank}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      fontWeight: 600,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t.trainer_name}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      color: "#475569",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t.course_name}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      textAlign: "center",
+                      color: "#475569",
+                      fontSize: 8.5,
+                    }}
+                  >
+                    {stripEmoji(t.demand) || "-"}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      textAlign: "right",
+                      fontWeight: 600,
+                      color: "#334155",
+                    }}
+                  >
+                    {formatCount(t.payment_count)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "4.5px 5px",
+                      textAlign: "right",
+                      color: accentColor,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formatINR(t.paid_amount)}
+                  </td>
+                </tr>
+              ))}
+              <tr
+                style={{
+                  background: "#ecfdf5",
+                  borderTop: `2px solid ${accentColor}`,
+                  fontWeight: 800,
+                }}
+              >
+                <td
+                  colSpan={4}
+                  style={{ padding: "5.5px 5px", color: "#064e3b" }}
+                >
+                  GRAND TOTAL ({list.length} Trainers)
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 5px",
+                    textAlign: "right",
+                    color: "#334155",
+                  }}
+                >
+                  {formatCount(totCnt)}
+                </td>
+                <td
+                  style={{
+                    padding: "5.5px 5px",
+                    textAlign: "right",
+                    color: accentColor,
+                  }}
+                >
+                  {formatINR(totAmt)}
+                </td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+    );
+  };
+
+  pagesList.push(
+    <div
+      key="tp-pdf-trainers-combined"
+      className="accounts_pdf_page"
+      style={PAGE_STYLE}
+    >
+      <div>
+        {renderPageHeader(
+          "4. TOP 10 TRAINERS LEADERBOARD",
+          "Ranked By Disbursed Amount & By Payment Count",
+          "#059669",
+        )}
+        <div
+          style={{
+            fontSize: 10,
+            fontWeight: 700,
+            color: "#065f46",
+            marginBottom: 5,
+          }}
+        >
+          4A. Top 10 Trainers — By Disbursed Amount (
+          {trainersByAmountList.length})
+        </div>
+        {renderTrainersTable(trainersByAmountList, "#065f46", "#059669")}
+        <div
+          style={{
+            fontSize: 10,
+            fontWeight: 700,
+            color: "#1e1b4b",
+            marginTop: 16,
+            marginBottom: 5,
+          }}
+        >
+          4B. Top 10 Trainers — By Payment Count (
+          {trainersByPaymentsList.length})
+        </div>
+        {renderTrainersTable(trainersByPaymentsList, "#0284c7", "#0284c7")}
+      </div>
+    </div>,
+  );
+
+  const totalPages = pagesList.length;
+
+  return (
+    <div style={{ width: 800, background: "#ffffff" }}>
+      {pagesList.map((pageEl, pageIdx) =>
+        React.cloneElement(
+          pageEl,
+          { key: pageEl.key || `tp-pdf-page-${pageIdx}` },
+          pageEl.props.children,
+          renderPageFooter(pageIdx + 1, totalPages),
+        ),
+      )}
+    </div>
+  );
+}
 
 /**
  * Skeleton Loader for Trainer Payment Report
@@ -370,6 +1887,7 @@ export default function TrainerPaymentReport({
 }) {
   const regionOptions = useSelector((state) => state.globalregionslist) || [];
   const reportContentRef = useRef(null);
+  const pdfExportRef = useRef(null);
 
   // Helper to determine role-based region from loginUserDetails
   const getRoleBasedRegionConfig = () => {
@@ -1178,86 +2696,56 @@ export default function TrainerPaymentReport({
   );
 
   // ---------------------------------------------------------------------------
-  // PDF Export
+  // PDF Export (Table-based High-Res A4 Portrait matching AdmissionReport.jsx)
   // ---------------------------------------------------------------------------
   const handleDownloadPDF = async () => {
     if (isLoading) {
       CommonMessage("warning", "Please wait for report data to finish loading");
       return;
     }
-    if (!reportContentRef.current) return;
 
+    const toastKey = "trainer-payment-summary-pdf-export";
     try {
       setIsExporting(true);
-      CommonMessage("info", "Preparing Trainer Payments PDF report...");
+      message.loading({
+        content: "Preparing Trainer Payments Summary PDF...",
+        key: toastKey,
+        duration: 0,
+      });
 
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 80));
 
       if (document.fonts) {
         await document.fonts.ready;
       }
 
-      const element = reportContentRef.current;
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: "#ffffff",
-        logging: false,
-        windowWidth: 1240,
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-        compress: true,
-      });
-
-      const pageWidth = pdf.internal.pageSize.getWidth(); // 210mm
-      const pageHeight = pdf.internal.pageSize.getHeight(); // 297mm
-      const margin = 10;
-      const printWidth = pageWidth - margin * 2; // 190mm
-      const printHeight = (canvas.height * printWidth) / canvas.width;
-
-      let heightLeft = printHeight;
-      let position = margin;
-
-      pdf.addImage(
-        imgData,
-        "PNG",
-        margin,
-        position,
-        printWidth,
-        printHeight,
-        undefined,
-        "FAST",
-      );
-      heightLeft -= pageHeight - margin * 2;
-
-      while (heightLeft > 0) {
-        position = heightLeft - printHeight + margin;
-        pdf.addPage();
-        pdf.addImage(
-          imgData,
-          "PNG",
-          margin,
-          position,
-          printWidth,
-          printHeight,
-          undefined,
-          "FAST",
-        );
-        heightLeft -= pageHeight - margin * 2;
+      if (!pdfExportRef.current) {
+        throw new Error("Export container not ready");
       }
 
       const filename = `Trainer_Payments_Report_${getFormattedDateString(selectedDates[0], selectedDates[1])}.pdf`;
-      pdf.save(filename);
+      const exported = await exportReportPagesToPdf({
+        rootEl: pdfExportRef.current,
+        filename,
+        logoPath: "/crm.png",
+        onProgress: (curr, total) => {
+          if (curr === 1 || curr === total || curr % 5 === 0) {
+            message.loading({
+              content: `Preparing Trainer Payments Summary PDF (${curr}/${total})...`,
+              key: toastKey,
+              duration: 0,
+            });
+          }
+        },
+      });
+      if (!exported) {
+        throw new Error("No PDF pages generated");
+      }
 
+      message.destroy(toastKey);
       CommonMessage("success", "Trainer Payments PDF downloaded successfully!");
     } catch (error) {
+      message.destroy(toastKey);
       console.error("PDF Export Error:", error);
       CommonMessage("error", "Failed to generate PDF report");
     } finally {
@@ -1407,8 +2895,13 @@ export default function TrainerPaymentReport({
       ]);
       rows.push([]);
 
-      // 4. Top Best-Selling Courses Leaderboard
-      rows.push(["4. TOP BEST-SELLING COURSES (DEMAND & DISTRIBUTION)"]);
+      // 4A. Top Best-Selling Courses Leaderboard (Filtered)
+      const csvFilteredCourses = [...(reportCounts?.courseResult || [])].sort(
+        (a, b) =>
+          (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+          (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+      );
+      rows.push(["4A. TOP BEST-SELLING COURSES (FILTERED)"]);
       rows.push([
         "Rank",
         "Course Name",
@@ -1416,19 +2909,68 @@ export default function TrainerPaymentReport({
         "Students Trained",
         "Demand Indicator",
       ]);
-      topCourses.forEach((c) => {
+      csvFilteredCourses.forEach((c, idx) => {
+        const rank = idx + 1;
         rows.push([
-          c.rank,
-          c.name,
-          c.payment_count,
-          c.customer_count,
-          c.demand,
+          rank,
+          c.course_name || "Unknown Course",
+          Number(c.payment_count) || 0,
+          Number(c.customer_count) || 0,
+          rank === 1
+            ? "Highest Demand"
+            : rank <= 3
+              ? "High Demand"
+              : "Consistent",
         ]);
       });
       rows.push([]);
 
-      // 5. Top 10 Trainers Leaderboard
-      rows.push(["5. TOP 10 TRAINERS LEADERBOARD"]);
+      // 4B. Top 10 Company-Wide Best-Selling Courses
+      const csvCompanyCourses = [
+        ...(reportCounts?.companies_top_10_courses || []),
+      ]
+        .sort(
+          (a, b) =>
+            (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+            (Number(b.customer_count) || 0) - (Number(a.customer_count) || 0),
+        )
+        .slice(0, 10);
+      rows.push(["4B. TOP 10 COMPANY-WIDE BEST-SELLING COURSES"]);
+      rows.push([
+        "Rank",
+        "Course Name",
+        "Payments Count",
+        "Students Trained",
+        "Demand Indicator",
+      ]);
+      csvCompanyCourses.forEach((c, idx) => {
+        const rank = idx + 1;
+        rows.push([
+          rank,
+          c.course_name || "Unknown Course",
+          Number(c.payment_count) || 0,
+          Number(c.customer_count) || 0,
+          rank === 1
+            ? "Highest Demand"
+            : rank <= 3
+              ? "High Demand"
+              : "Consistent",
+        ]);
+      });
+      rows.push([]);
+
+      // 5A. Top 10 Trainers Leaderboard (By Disbursed Amount)
+      const csvTrainersRaw = Array.isArray(reportCounts?.top_10_trainers)
+        ? reportCounts.top_10_trainers
+        : [];
+      const csvTrainersByAmount = [...csvTrainersRaw]
+        .sort(
+          (a, b) =>
+            (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0) ||
+            (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0),
+        )
+        .slice(0, 10);
+      rows.push(["5A. TOP 10 TRAINERS LEADERBOARD (BY DISBURSED AMOUNT)"]);
       rows.push([
         "Rank",
         "Trainer Name",
@@ -1437,14 +2979,53 @@ export default function TrainerPaymentReport({
         "Payment Count",
         "Performance Badge",
       ]);
-      topTrainersList.forEach((t) => {
+      csvTrainersByAmount.forEach((t, idx) => {
+        const rank = idx + 1;
         rows.push([
-          t.rank,
-          t.trainer_name,
-          t.course_name,
-          `₹${t.paid_amount.toLocaleString("en-IN")}`,
-          t.payment_count,
-          t.demand,
+          rank,
+          t.trainer_name || "Trainer",
+          t.course_name || "Course",
+          `₹${(Number(t.paid_amount) || 0).toLocaleString("en-IN")}`,
+          Number(t.payment_count) || 0,
+          rank === 1
+            ? "Top Remuneration"
+            : rank <= 3
+              ? "Star Trainer"
+              : "High Performer",
+        ]);
+      });
+      rows.push([]);
+
+      // 5B. Top 10 Trainers Leaderboard (By Payment Count)
+      const csvTrainersByPayments = [...csvTrainersRaw]
+        .sort(
+          (a, b) =>
+            (Number(b.payment_count) || 0) - (Number(a.payment_count) || 0) ||
+            (Number(b.paid_amount) || 0) - (Number(a.paid_amount) || 0),
+        )
+        .slice(0, 10);
+      rows.push(["5B. TOP 10 TRAINERS LEADERBOARD (BY PAYMENT COUNT)"]);
+      rows.push([
+        "Rank",
+        "Trainer Name",
+        "Course",
+        "Paid Amount (₹)",
+        "Payment Count",
+        "Performance Badge",
+      ]);
+      csvTrainersByPayments.forEach((t, idx) => {
+        const rank = idx + 1;
+        rows.push([
+          rank,
+          t.trainer_name || "Trainer",
+          t.course_name || "Course",
+          `₹${(Number(t.paid_amount) || 0).toLocaleString("en-IN")}`,
+          Number(t.payment_count) || 0,
+          rank === 1
+            ? "Top Remuneration"
+            : rank <= 3
+              ? "Star Trainer"
+              : "High Performer",
         ]);
       });
       rows.push([]);
@@ -3235,6 +4816,34 @@ export default function TrainerPaymentReport({
           </Row>
         </div>
       )}
+
+      {/* Dedicated Off-Screen High-Resolution Table-Based PDF Export Container */}
+      <div
+        ref={pdfExportRef}
+        style={{
+          position: "fixed",
+          left: "-99999px",
+          top: 0,
+          width: 800,
+          background: "#ffffff",
+          zIndex: -1,
+          pointerEvents: "none",
+          fontFamily:
+            "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+        }}
+      >
+        {isExporting && (
+          <TrainerPaymentPdfExportTemplate
+            analytics={analytics}
+            reportCounts={reportCounts}
+            selectedDates={selectedDates}
+            selectedRegionId={selectedRegionId}
+            selectedBranchId={selectedBranchId}
+            regionOptions={regionOptions}
+            filterBranchOptions={filterBranchOptions}
+          />
+        )}
+      </div>
     </div>
   );
 }

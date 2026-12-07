@@ -214,13 +214,17 @@ const getReportPeriodMeta = (day, idx) => {
     const rawYear = day.year ? String(day.year).trim() : "";
     const monthMoment = moment(
       `${rawMonth} ${rawYear}`.trim(),
-      ["MMMM YYYY", "MMM YYYY", "MMMM", "MMM"],
+      ["YYYY-MM", "YYYY-M", "YYYY/MM", "MMMM YYYY", "MMM YYYY", "MMMM", "MMM"],
       true,
     );
-    const displayDate = rawYear ? `${rawMonth} ${rawYear}` : rawMonth;
-    const shortDate = monthMoment.isValid()
-      ? monthMoment.format("MMM YYYY")
-      : `${rawMonth.slice(0, 3)}${rawYear ? ` ${rawYear}` : ""}`;
+    const formattedMonth = monthMoment.isValid()
+      ? monthMoment.format("MMM YYYY").toUpperCase()
+      : null;
+    const displayDate =
+      formattedMonth || (rawYear ? `${rawMonth} ${rawYear}` : rawMonth);
+    const shortDate =
+      formattedMonth ||
+      `${rawMonth.slice(0, 3)}${rawYear ? ` ${rawYear}` : ""}`;
     const cycleLabel =
       day.start_date && day.end_date
         ? `${moment(day.start_date).format("DD MMM")} - ${moment(day.end_date).format("DD MMM")}`
@@ -2546,11 +2550,33 @@ export default function TrainerPaymentDetailsReport({
           Course: t.course_name,
           Payments: t.payment_count,
           "Paid Amount": t.paid_amount,
+          "Share %":
+            parsedData.totalTrainerPaid > 0
+              ? `${((t.paid_amount / parsedData.totalTrainerPaid) * 100).toFixed(1)}%`
+              : "0.0%",
         }));
         XLSX.utils.book_append_sheet(
           wb,
           XLSX.utils.json_to_sheet(trainerRows),
           "Trainer Summary",
+        );
+
+        const trainerMatrixRows = parsedData.allTrainers.map((t, idx) => {
+          const r = {
+            "S.No": idx + 1,
+            "Trainer Name": t.trainer_name,
+            Course: t.course_name,
+          };
+          matrixDates.forEach((d) => {
+            r[d.displayDate] = t.dailyMap?.[d.key]?.paid_amount || 0;
+          });
+          r.Total = t.paid_amount;
+          return r;
+        });
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(trainerMatrixRows),
+          isMonthWise ? "Trainer Month-Wise" : "Trainer Date-Wise",
         );
       }
 
@@ -4754,20 +4780,83 @@ export default function TrainerPaymentDetailsReport({
 
             // SECTION 1: Executive Overview KPIs + Date-Wise / Month-Wise Ledger
             const dailyList = parsedData.dailySummary || [];
-            const dailyFirstLimit = 30;
-            const dailyContLimit = 40;
+            const pdfDailySums = dailyList.reduce(
+              (acc, d) => {
+                acc.total_master_amount += d.total_master_amount || 0;
+                acc.total_master_count += d.total_master_count || 0;
+                acc.paid_amount += d.paid_amount || 0;
+                acc.paid_count += d.paid_count || 0;
+                acc.balance_amount += d.balance_amount || 0;
+                acc.balance_count += d.balance_count || 0;
+                acc.awaiting_finance_amount += d.awaiting_finance_amount || 0;
+                acc.requested_amount += d.requested_amount || 0;
+                acc.link_sent_amount += d.link_sent_amount || 0;
+                acc.pay_per_head_amount += d.pay_per_head_amount || 0;
+                acc.batch_amount += d.batch_amount || 0;
+                acc.classroom_total_amount += d.classroom_total_amount || 0;
+                acc.online_total_amount += d.online_total_amount || 0;
+                acc.paid_total_trainer_count += d.paid_total_trainer_count || 0;
+                acc.not_paid_total_trainer_count +=
+                  d.not_paid_total_trainer_count || 0;
+                acc.paid_total_customer_count +=
+                  d.paid_total_customer_count || 0;
+                acc.not_paid_total_customer_count +=
+                  d.not_paid_total_customer_count || 0;
+                acc.by_paid_amount += d.by_paid_amount || 0;
+                return acc;
+              },
+              {
+                total_master_amount: 0,
+                total_master_count: 0,
+                paid_amount: 0,
+                paid_count: 0,
+                balance_amount: 0,
+                balance_count: 0,
+                awaiting_finance_amount: 0,
+                requested_amount: 0,
+                link_sent_amount: 0,
+                pay_per_head_amount: 0,
+                batch_amount: 0,
+                classroom_total_amount: 0,
+                online_total_amount: 0,
+                paid_total_trainer_count: 0,
+                not_paid_total_trainer_count: 0,
+                paid_total_customer_count: 0,
+                not_paid_total_customer_count: 0,
+                by_paid_amount: 0,
+              },
+            );
+            const getDailyRowHeight = (d) => {
+              const hasSubLine =
+                d.total_master_count > 0 ||
+                d.paid_count > 0 ||
+                d.balance_count > 0 ||
+                d.awaiting_finance_count > 0 ||
+                d.requested_count > 0 ||
+                d.link_sent_count > 0 ||
+                d.classroom_customer_count > 0 ||
+                d.online_customer_count > 0 ||
+                d.trainer_paid_count > 0 ||
+                d.customer_paid_count > 0;
+              return hasSubLine ? 27 : 19;
+            };
             const dailyChunks = [];
-            if (dailyList.length <= dailyFirstLimit) {
-              dailyChunks.push(dailyList);
-            } else {
-              dailyChunks.push(dailyList.slice(0, dailyFirstLimit));
-              for (
-                let i = dailyFirstLimit;
-                i < dailyList.length;
-                i += dailyContLimit
-              ) {
-                dailyChunks.push(dailyList.slice(i, i + dailyContLimit));
+            let curDailyChunk = [];
+            let curDailyHeight = 0;
+            dailyList.forEach((row) => {
+              const rowH = getDailyRowHeight(row);
+              const budget = dailyChunks.length === 0 ? 790 : 905;
+              if (curDailyChunk.length > 0 && curDailyHeight + rowH > budget) {
+                dailyChunks.push(curDailyChunk);
+                curDailyChunk = [row];
+                curDailyHeight = rowH;
+              } else {
+                curDailyChunk.push(row);
+                curDailyHeight += rowH;
               }
+            });
+            if (curDailyChunk.length > 0 || dailyChunks.length === 0) {
+              dailyChunks.push(curDailyChunk);
             }
 
             dailyChunks.forEach((dChunk, dIdx) => {
@@ -4878,7 +4967,7 @@ export default function TrainerPaymentDetailsReport({
                             display: "grid",
                             gridTemplateColumns: "repeat(4, 1fr)",
                             gap: 6,
-                            marginBottom: 13,
+                            marginBottom: 8,
                           }}
                         >
                           {[
@@ -4894,21 +4983,21 @@ export default function TrainerPaymentDetailsReport({
                             {
                               label: "TOTAL PAID",
                               val: formatINR(parsedData.totals.paid_amount),
-                              sub: `${parsedData.totals.realization_rate}% Realized • Paid Date: ${formatINR(parsedData.totals.by_paid_amount)}`,
+                              sub: `${parsedData.totals.realization_rate}% Realized • ${formatCount(parsedData.totals.paid_count)} Paid`,
                               color: "#059669",
                               bg: "#ecfdf5",
                             },
                             {
                               label: "BALANCE PENDING",
                               val: formatINR(parsedData.totals.balance_amount),
-                              sub: `${formatCount(parsedData.totals.balance_count)} Pending`,
+                              sub: `${parsedData.totals.balance_rate}% Pending • ${formatCount(parsedData.totals.balance_count)} Claims`,
                               color: "#dc2626",
                               bg: "#fef2f2",
                             },
                             {
                               label: "CLASS / ONLINE",
                               val: `${formatINR(parsedData.totals.classroom_total_amount)}`,
-                              sub: `Online: ${formatINR(parsedData.totals.online_total_amount)}`,
+                              sub: `Online: ${formatINR(parsedData.totals.online_total_amount)} (${parsedData.totals.classroom_share}% / ${parsedData.totals.online_share}%)`,
                               color: "#0284c7",
                               bg: "#e0f2fe",
                             },
@@ -4949,6 +5038,129 @@ export default function TrainerPaymentDetailsReport({
                             </div>
                           ))}
                         </div>
+
+                        {/* PDF Bill-Raised Reach vs Paid-Date Activity Strip */}
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                            padding: "5px 9px",
+                            background: "#f8fafc",
+                            border: "1px solid #e2e8f0",
+                            borderRadius: 6,
+                            marginBottom: 10,
+                            fontSize: 8,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                            }}
+                          >
+                            <strong
+                              style={{
+                                color: "#334155",
+                                textTransform: "uppercase",
+                                fontSize: 7.5,
+                              }}
+                            >
+                              Bill-Raised Reach:
+                            </strong>
+                            <span
+                              style={{
+                                background: "#dcfce7",
+                                color: "#15803d",
+                                border: "1px solid #bbf7d0",
+                                borderRadius: 999,
+                                padding: "2px 7px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              Trainers:{" "}
+                              {formatCount(
+                                parsedData.totals.paid_total_trainer_count,
+                              )}{" "}
+                              Paid /{" "}
+                              {formatCount(
+                                parsedData.totals.not_paid_total_trainer_count,
+                              )}{" "}
+                              Pending
+                            </span>
+                            <span
+                              style={{
+                                background: "#f3e8ff",
+                                color: "#6d28d9",
+                                border: "1px solid #e9d5ff",
+                                borderRadius: 999,
+                                padding: "2px 7px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              Customers:{" "}
+                              {formatCount(
+                                parsedData.totals.paid_total_customer_count,
+                              )}{" "}
+                              Paid /{" "}
+                              {formatCount(
+                                parsedData.totals.not_paid_total_customer_count,
+                              )}{" "}
+                              Pending
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                            }}
+                          >
+                            <strong
+                              style={{
+                                color: "#334155",
+                                textTransform: "uppercase",
+                                fontSize: 7.5,
+                              }}
+                            >
+                              Paid-Date Activity:
+                            </strong>
+                            <span
+                              style={{
+                                background: "#cffafe",
+                                color: "#0e7490",
+                                border: "1px solid #a5f3fc",
+                                borderRadius: 999,
+                                padding: "2px 7px",
+                                fontWeight: 800,
+                              }}
+                            >
+                              Disbursed:{" "}
+                              {formatINR(parsedData.totals.by_paid_amount)}
+                            </span>
+                            <span
+                              style={{
+                                background: "#dbeafe",
+                                color: "#1d4ed8",
+                                border: "1px solid #bfdbfe",
+                                borderRadius: 999,
+                                padding: "2px 7px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatCount(
+                                parsedData.totals.trainer_paid_count,
+                              )}{" "}
+                              Trainers •{" "}
+                              {formatCount(
+                                parsedData.totals.customer_paid_count,
+                              )}{" "}
+                              Customers
+                            </span>
+                          </div>
+                        </div>
                       </>
                     ) : (
                       renderPdfSectionHeader(
@@ -4962,61 +5174,76 @@ export default function TrainerPaymentDetailsReport({
                       style={{
                         width: "100%",
                         borderCollapse: "collapse",
-                        fontSize: 8.5,
+                        fontSize: 7.5,
                       }}
                     >
                       <thead>
                         <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
-                          <th style={{ padding: "5px 4px", textAlign: "left" }}>
+                          <th style={{ padding: "5px 3px", textAlign: "left" }}>
                             {isMonthWise ? "Month" : "Date"}
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Claimed
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "center" }}
-                          >
-                            Cnt
-                          </th>
-                          <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Paid
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Balance
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Ready Pay
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Requested
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Link Sent
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
+                          >
+                            PPH
+                          </th>
+                          <th
+                            style={{ padding: "5px 3px", textAlign: "right" }}
+                          >
+                            Batch
+                          </th>
+                          <th
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Classroom
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Online
                           </th>
                           <th
-                            style={{ padding: "5px 4px", textAlign: "right" }}
+                            style={{ padding: "5px 3px", textAlign: "center" }}
+                          >
+                            Trainers (P/P)
+                          </th>
+                          <th
+                            style={{ padding: "5px 3px", textAlign: "center" }}
+                          >
+                            Customers (P/P)
+                          </th>
+                          <th
+                            style={{ padding: "5px 3px", textAlign: "right" }}
                           >
                             Paid Date
                           </th>
@@ -5031,84 +5258,277 @@ export default function TrainerPaymentDetailsReport({
                               borderBottom: "1px solid #e2e8f0",
                             }}
                           >
-                            <td style={{ padding: "4px", fontWeight: 700 }}>
+                            <td
+                              style={{
+                                padding: "4px 3px",
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
                               {d.displayDate}
-                              {d.weekday ? ` (${d.weekday})` : ""}
+                              {d.weekday ? (
+                                <span
+                                  style={{
+                                    marginLeft: 3,
+                                    fontSize: 6.5,
+                                    color: "#64748b",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  ({d.weekday})
+                                </span>
+                              ) : null}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{ color: "#4f46e5", fontWeight: 700 }}
+                              >
+                                {formatINR(d.total_master_amount)}
+                              </div>
+                              {d.total_master_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.total_master_count)} claims
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.paid_amount > 0 ? "#059669" : "#94a3b8",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {formatINR(d.paid_amount)}
+                              </div>
+                              {d.paid_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.paid_count)} paid
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.balance_amount > 0
+                                      ? "#dc2626"
+                                      : "#94a3b8",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {formatINR(d.balance_amount)}
+                              </div>
+                              {d.balance_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.balance_count)} pending
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.awaiting_finance_amount > 0
+                                      ? "#0284c7"
+                                      : "#94a3b8",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatINR(d.awaiting_finance_amount)}
+                              </div>
+                              {d.awaiting_finance_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.awaiting_finance_count)}{" "}
+                                  finance
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.requested_amount > 0
+                                      ? "#ea580c"
+                                      : "#94a3b8",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatINR(d.requested_amount)}
+                              </div>
+                              {d.requested_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.requested_count)} req
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.link_sent_amount > 0
+                                      ? "#7c3aed"
+                                      : "#94a3b8",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatINR(d.link_sent_amount)}
+                              </div>
+                              {d.link_sent_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.link_sent_count)} sent
+                                </div>
+                              )}
                             </td>
                             <td
                               style={{
-                                padding: "4px",
+                                padding: "4px 3px",
                                 textAlign: "right",
-                                color: "#4f46e5",
+                                fontWeight: 600,
+                                color:
+                                  d.pay_per_head_amount > 0
+                                    ? "#334155"
+                                    : "#94a3b8",
+                              }}
+                            >
+                              {formatINR(d.pay_per_head_amount)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 3px",
+                                textAlign: "right",
+                                fontWeight: 600,
+                                color:
+                                  d.batch_amount > 0 ? "#334155" : "#94a3b8",
+                              }}
+                            >
+                              {formatINR(d.batch_amount)}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.classroom_total_amount > 0
+                                      ? "#d97706"
+                                      : "#94a3b8",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatINR(d.classroom_total_amount)}
+                              </div>
+                              {d.classroom_customer_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.classroom_customer_count)}{" "}
+                                  learners
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{ padding: "4px 3px", textAlign: "right" }}
+                            >
+                              <div
+                                style={{
+                                  color:
+                                    d.online_total_amount > 0
+                                      ? "#0284c7"
+                                      : "#94a3b8",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {formatINR(d.online_total_amount)}
+                              </div>
+                              {d.online_customer_count > 0 && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.online_customer_count)}{" "}
+                                  learners
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 3px",
+                                textAlign: "center",
                                 fontWeight: 700,
+                                whiteSpace: "nowrap",
                               }}
                             >
-                              {formatINR(d.total_master_amount)}
-                            </td>
-                            <td style={{ padding: "4px", textAlign: "center" }}>
-                              {formatCount(d.total_master_count)}
+                              <span style={{ color: "#059669" }}>
+                                {formatCount(d.paid_total_trainer_count)}
+                              </span>{" "}
+                              /{" "}
+                              <span style={{ color: "#dc2626" }}>
+                                {formatCount(d.not_paid_total_trainer_count)}
+                              </span>
                             </td>
                             <td
                               style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#059669",
+                                padding: "4px 3px",
+                                textAlign: "center",
                                 fontWeight: 700,
+                                whiteSpace: "nowrap",
                               }}
                             >
-                              {formatINR(d.paid_amount)}
+                              <span style={{ color: "#059669" }}>
+                                {formatCount(d.paid_total_customer_count)}
+                              </span>{" "}
+                              /{" "}
+                              <span style={{ color: "#dc2626" }}>
+                                {formatCount(d.not_paid_total_customer_count)}
+                              </span>
                             </td>
                             <td
-                              style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#dc2626",
-                              }}
+                              style={{ padding: "4px 3px", textAlign: "right" }}
                             >
-                              {formatINR(d.balance_amount)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#0284c7",
-                              }}
-                            >
-                              {formatINR(d.awaiting_finance_amount)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#ea580c",
-                              }}
-                            >
-                              {formatINR(d.requested_amount)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#7c3aed",
-                              }}
-                            >
-                              {formatINR(d.link_sent_amount)}
-                            </td>
-                            <td style={{ padding: "4px", textAlign: "right" }}>
-                              {formatINR(d.classroom_total_amount)}
-                            </td>
-                            <td style={{ padding: "4px", textAlign: "right" }}>
-                              {formatINR(d.online_total_amount)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "4px",
-                                textAlign: "right",
-                                color: "#047857",
-                                fontWeight: 700,
-                              }}
-                            >
-                              {formatINR(d.by_paid_amount)}
+                              <div
+                                style={{
+                                  color:
+                                    d.by_paid_amount > 0
+                                      ? "#047857"
+                                      : "#94a3b8",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {formatINR(d.by_paid_amount)}
+                              </div>
+                              {(d.trainer_paid_count > 0 ||
+                                d.customer_paid_count > 0) && (
+                                <div
+                                  style={{ fontSize: 6.5, color: "#64748b" }}
+                                >
+                                  {formatCount(d.trainer_paid_count)} Tr •{" "}
+                                  {formatCount(d.customer_paid_count)} Cust
+                                </div>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -5122,96 +5542,130 @@ export default function TrainerPaymentDetailsReport({
                             }}
                           >
                             <td
-                              style={{ padding: "5px 4px", color: "#1e1b4b" }}
+                              style={{ padding: "5px 3px", color: "#1e1b4b" }}
                             >
                               GRAND TOTAL
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#4f46e5",
                               }}
                             >
-                              {formatINR(parsedData.totals.total_master_amount)}
+                              {formatINR(pdfDailySums.total_master_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
-                                textAlign: "center",
-                              }}
-                            >
-                              {formatCount(
-                                parsedData.totals.total_master_count,
-                              )}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#059669",
                               }}
                             >
-                              {formatINR(parsedData.totals.paid_amount)}
+                              {formatINR(pdfDailySums.paid_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#dc2626",
                               }}
                             >
-                              {formatINR(parsedData.totals.balance_amount)}
+                              {formatINR(pdfDailySums.balance_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#0284c7",
                               }}
                             >
-                              {formatINR(
-                                parsedData.totals.awaiting_finance_amount,
-                              )}
+                              {formatINR(pdfDailySums.awaiting_finance_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#ea580c",
                               }}
                             >
-                              {formatINR(parsedData.totals.requested_amount)}
+                              {formatINR(pdfDailySums.requested_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#7c3aed",
                               }}
                             >
-                              {formatINR(parsedData.totals.link_sent_amount)}
+                              {formatINR(pdfDailySums.link_sent_amount)}
                             </td>
                             <td
-                              style={{ padding: "5px 4px", textAlign: "right" }}
+                              style={{ padding: "5px 3px", textAlign: "right" }}
                             >
-                              {formatINR(
-                                parsedData.totals.classroom_total_amount,
-                              )}
+                              {formatINR(pdfDailySums.pay_per_head_amount)}
                             </td>
                             <td
-                              style={{ padding: "5px 4px", textAlign: "right" }}
+                              style={{ padding: "5px 3px", textAlign: "right" }}
                             >
-                              {formatINR(parsedData.totals.online_total_amount)}
+                              {formatINR(pdfDailySums.batch_amount)}
                             </td>
                             <td
                               style={{
-                                padding: "5px 4px",
+                                padding: "5px 3px",
+                                textAlign: "right",
+                                color: "#d97706",
+                              }}
+                            >
+                              {formatINR(pdfDailySums.classroom_total_amount)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 3px",
+                                textAlign: "right",
+                                color: "#0284c7",
+                              }}
+                            >
+                              {formatINR(pdfDailySums.online_total_amount)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 3px",
+                                textAlign: "center",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {formatCount(
+                                pdfDailySums.paid_total_trainer_count,
+                              )}{" "}
+                              /{" "}
+                              {formatCount(
+                                pdfDailySums.not_paid_total_trainer_count,
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 3px",
+                                textAlign: "center",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {formatCount(
+                                pdfDailySums.paid_total_customer_count,
+                              )}{" "}
+                              /{" "}
+                              {formatCount(
+                                pdfDailySums.not_paid_total_customer_count,
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 3px",
                                 textAlign: "right",
                                 color: "#047857",
                               }}
                             >
-                              {formatINR(parsedData.totals.by_paid_amount)}
+                              {formatINR(pdfDailySums.by_paid_amount)}
                             </td>
                           </tr>
                         )}
@@ -5409,7 +5863,462 @@ export default function TrainerPaymentDetailsReport({
               );
             });
 
-            // SECTION 3: Payout Pipeline & Mode Breakdown (Summary + Weekly/Monthly Matrix)
+            // SECTION 3: Trainer Ledger — Summary
+            const trainerList = parsedData.allTrainers || [];
+            const totalTrainerPayments = trainerList.reduce(
+              (s, t) => s + (t.payment_count || 0),
+              0,
+            );
+            const trainerChunks = chunkArray(trainerList, 36);
+            trainerChunks.forEach((tChunk, tIdx) => {
+              const isLastTrainerChunk = tIdx === trainerChunks.length - 1;
+              pdfPages.push(
+                <div
+                  key={`pdf-trainer-sum-${tIdx}`}
+                  className="accounts_pdf_page"
+                  style={PDF_PAGE_STYLE}
+                >
+                  <div>
+                    {renderPdfSectionHeader(
+                      `TRAINER PAYOUT LEDGER — SUMMARY${
+                        trainerChunks.length > 1
+                          ? ` (${tIdx + 1}/${trainerChunks.length})`
+                          : ""
+                      }`,
+                      `${trainerList.length} Trainers Consolidated Payouts`,
+                      "#059669",
+                    )}
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 9.5,
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ background: "#065f46", color: "#ffffff" }}>
+                          <th
+                            style={{
+                              padding: "6px",
+                              textAlign: "center",
+                              width: "40px",
+                            }}
+                          >
+                            #
+                          </th>
+                          <th style={{ padding: "6px", textAlign: "left" }}>
+                            Trainer Name
+                          </th>
+                          <th style={{ padding: "6px", textAlign: "left" }}>
+                            Course
+                          </th>
+                          <th style={{ padding: "6px", textAlign: "right" }}>
+                            Payments
+                          </th>
+                          <th style={{ padding: "6px", textAlign: "right" }}>
+                            Paid Amount
+                          </th>
+                          <th style={{ padding: "6px", textAlign: "right" }}>
+                            Share %
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tChunk.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              style={{
+                                padding: "12px",
+                                textAlign: "center",
+                                color: "#94a3b8",
+                              }}
+                            >
+                              No trainer payout records available
+                            </td>
+                          </tr>
+                        ) : (
+                          tChunk.map((t, idx) => {
+                            const pct =
+                              parsedData.totalTrainerPaid > 0
+                                ? (
+                                    (t.paid_amount /
+                                      parsedData.totalTrainerPaid) *
+                                    100
+                                  ).toFixed(1)
+                                : "0.0";
+                            return (
+                              <tr
+                                key={t.key || idx}
+                                style={{
+                                  background:
+                                    idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                  borderBottom: "1px solid #e2e8f0",
+                                }}
+                              >
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    textAlign: "center",
+                                    color: "#64748b",
+                                  }}
+                                >
+                                  {tIdx * 36 + idx + 1}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {t.trainer_name}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    color: "#475569",
+                                  }}
+                                >
+                                  {t.course_name}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    textAlign: "right",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {formatCount(t.payment_count)}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    textAlign: "right",
+                                    color: "#059669",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {formatINR(t.paid_amount)}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    textAlign: "right",
+                                  }}
+                                >
+                                  {pct}%
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+
+                        {isLastTrainerChunk && (
+                          <tr
+                            style={{
+                              background: "#ecfdf5",
+                              borderTop: "2px solid #059669",
+                              fontWeight: 800,
+                            }}
+                          >
+                            <td
+                              colSpan={3}
+                              style={{ padding: "6px", color: "#064e3b" }}
+                            >
+                              GRAND TOTAL ({trainerList.length} Trainers)
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px",
+                                textAlign: "right",
+                                color: "#334155",
+                              }}
+                            >
+                              {formatCount(totalTrainerPayments)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totalTrainerPaid)}
+                            </td>
+                            <td style={{ padding: "6px", textAlign: "right" }}>
+                              {parsedData.totalTrainerPaid > 0
+                                ? "100.0%"
+                                : "0.0%"}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>,
+              );
+            });
+
+            // SECTION 4: Trainer Ledger — Date-Wise / Month-Wise Matrix
+            const trainerDateBlocks = isMonthWise
+              ? chunkArray(matrixDates, 7)
+              : groupDatesSundayToSaturday(matrixDates, 7);
+            if (trainerList.length > 0 && matrixDates.length > 0) {
+              const trainerRowChunks = chunkArray(trainerList, 28);
+              trainerDateBlocks.forEach((dBlock, dBlockIdx) => {
+                const firstLabel =
+                  dBlock[0]?.shortDate || dBlock[0]?.displayDate || "";
+                const lastLabel =
+                  dBlock[dBlock.length - 1]?.shortDate ||
+                  dBlock[dBlock.length - 1]?.displayDate ||
+                  firstLabel;
+                const dRangeLabel = `${firstLabel}${dBlock.length > 1 ? ` to ${lastLabel}` : ""}`;
+
+                trainerRowChunks.forEach((tChunk, tChunkIdx) => {
+                  const isLastTrainerMatrixChunk =
+                    tChunkIdx === trainerRowChunks.length - 1;
+                  const blockTotalAllTrainers = dBlock.reduce(
+                    (sum, d) =>
+                      sum +
+                      trainerList.reduce(
+                        (s, t) =>
+                          s + toSafeAmount(t.dailyMap?.[d.key]?.paid_amount),
+                        0,
+                      ),
+                    0,
+                  );
+                  pdfPages.push(
+                    <div
+                      key={`pdf-trainer-dw-${dBlockIdx}-${tChunkIdx}`}
+                      className="accounts_pdf_page"
+                      style={PDF_PAGE_STYLE}
+                    >
+                      <div>
+                        {renderPdfSectionHeader(
+                          `TRAINER LEDGER — ${isMonthWise ? "MONTH-WISE" : "DATE-WISE"}${
+                            trainerDateBlocks.length > 1
+                              ? ` • ${isMonthWise ? "Group" : "Week"} ${dBlockIdx + 1}/${trainerDateBlocks.length}`
+                              : ""
+                          }${
+                            trainerRowChunks.length > 1
+                              ? ` (${tChunkIdx + 1}/${trainerRowChunks.length})`
+                              : ""
+                          }`,
+                          `${trainerList.length} Trainers • ${dRangeLabel}`,
+                          "#059669",
+                        )}
+                        <table
+                          style={{
+                            width: "100%",
+                            borderCollapse: "collapse",
+                            fontSize: 8.5,
+                            tableLayout: "fixed",
+                          }}
+                        >
+                          <thead>
+                            <tr
+                              style={{
+                                background: "#065f46",
+                                color: "#ffffff",
+                              }}
+                            >
+                              <th
+                                style={{
+                                  padding: "4px 3px",
+                                  textAlign: "center",
+                                  width: "28px",
+                                }}
+                              >
+                                #
+                              </th>
+                              <th
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: "left",
+                                  width: "144px",
+                                }}
+                              >
+                                Trainer Name
+                              </th>
+                              {dBlock.map((d) => (
+                                <th
+                                  key={`th-tr-${d.key}`}
+                                  style={{
+                                    padding: "3.5px 3px",
+                                    textAlign: "right",
+                                    width: "66px",
+                                    lineHeight: 1.15,
+                                  }}
+                                >
+                                  <div>{d.shortDate || d.displayDate}</div>
+                                  {d.weekday && (
+                                    <div
+                                      style={{
+                                        fontSize: 6.5,
+                                        fontWeight: 500,
+                                        opacity: 0.85,
+                                      }}
+                                    >
+                                      {d.weekday}
+                                    </div>
+                                  )}
+                                </th>
+                              ))}
+                              <th
+                                style={{
+                                  padding: "4px 4px",
+                                  textAlign: "right",
+                                  width: "74px",
+                                }}
+                              >
+                                Total
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tChunk.map((t, idx) => {
+                              const rowBlockTotal = dBlock.reduce(
+                                (s, d) =>
+                                  s +
+                                  toSafeAmount(
+                                    t.dailyMap?.[d.key]?.paid_amount,
+                                  ),
+                                0,
+                              );
+                              return (
+                                <tr
+                                  key={`tr-dw-${t.key || idx}`}
+                                  style={{
+                                    background:
+                                      idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                                    borderBottom: "1px solid #e2e8f0",
+                                  }}
+                                >
+                                  <td
+                                    style={{
+                                      padding: "4px 3px",
+                                      textAlign: "center",
+                                      color: "#64748b",
+                                    }}
+                                  >
+                                    {tChunkIdx * 28 + idx + 1}
+                                  </td>
+                                  <td
+                                    style={{
+                                      padding: "4px 4px",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {t.trainer_name}
+                                  </td>
+                                  {dBlock.map((d) => {
+                                    const amt = toSafeAmount(
+                                      t.dailyMap?.[d.key]?.paid_amount,
+                                    );
+                                    return (
+                                      <td
+                                        key={`td-tr-${t.key}-${d.key}`}
+                                        style={{
+                                          padding: "4px 3px",
+                                          textAlign: "right",
+                                          color:
+                                            amt > 0 ? "#059669" : "#cbd5e1",
+                                          fontWeight: amt > 0 ? 700 : 400,
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {amt > 0 ? formatINR(amt) : "–"}
+                                      </td>
+                                    );
+                                  })}
+                                  <td
+                                    style={{
+                                      padding: "4px 4px",
+                                      textAlign: "right",
+                                      fontWeight: 800,
+                                      color:
+                                        rowBlockTotal > 0
+                                          ? "#059669"
+                                          : "#94a3b8",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {rowBlockTotal > 0
+                                      ? formatINR(rowBlockTotal)
+                                      : "–"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            {isLastTrainerMatrixChunk && (
+                              <tr
+                                style={{
+                                  background: "#ecfdf5",
+                                  borderTop: "2px solid #059669",
+                                  fontWeight: 800,
+                                }}
+                              >
+                                <td
+                                  colSpan={2}
+                                  style={{
+                                    padding: "5px 4px",
+                                    color: "#064e3b",
+                                  }}
+                                >
+                                  GRAND TOTAL
+                                </td>
+                                {dBlock.map((d) => {
+                                  const colSum = trainerList.reduce(
+                                    (s, t) =>
+                                      s +
+                                      toSafeAmount(
+                                        t.dailyMap?.[d.key]?.paid_amount,
+                                      ),
+                                    0,
+                                  );
+                                  return (
+                                    <td
+                                      key={`tot-tr-${d.key}`}
+                                      style={{
+                                        padding: "5px 3px",
+                                        textAlign: "right",
+                                        color:
+                                          colSum > 0 ? "#059669" : "#94a3b8",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {colSum > 0 ? formatINR(colSum) : "–"}
+                                    </td>
+                                  );
+                                })}
+                                <td
+                                  style={{
+                                    padding: "5px 4px",
+                                    textAlign: "right",
+                                    color: "#059669",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {blockTotalAllTrainers > 0
+                                    ? formatINR(blockTotalAllTrainers)
+                                    : "–"}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>,
+                  );
+                });
+              });
+            }
+
+            // SECTION 5: Payout Pipeline & Mode Breakdown (Summary + Weekly/Monthly Matrix)
             const dateBlocks = isMonthWise
               ? chunkArray(matrixDates, 7)
               : groupDatesSundayToSaturday(matrixDates, 7);
