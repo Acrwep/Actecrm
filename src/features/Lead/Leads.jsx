@@ -2265,24 +2265,18 @@ export default function Leads({
           sm={24}
           md={24}
           lg={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 22
-              : permissions.includes("Region and Branch Filtering")
-                ? 20
-                : permissions.includes("User-Wise Filtering")
-                  ? 18
-                  : 12
+            { 3: 22, 2: 20, 1: 18, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
           xxl={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 18
-              : permissions.includes("Region and Branch Filtering")
-                ? 20
-                : permissions.includes("User-Wise Filtering")
-                  ? 16
-                  : 12
+            { 3: 18, 2: 20, 1: 16, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
         >
           <Row gutter={12}>
@@ -2333,62 +2327,62 @@ export default function Leads({
                 />
               </div>
             </Col>
-            {permissions.includes("Region and Branch Filtering") && (
-              <>
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Region"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={regionOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedRegion(value);
-                      setSelectedBranchId(null);
-                      setSelectedUserId([]);
-                      setPagination({ page: 1, limit: pagination.limit });
-                      fetchAllLeadsData({
-                        pageNumber: 1,
-                        regionParam: value,
-                        branchParam: null,
-                      });
-                      if (value) {
-                        getUsersData(value, null);
-                        getBranchesData(value);
-                      } else {
-                        setBranchFilterOptions([]);
-                        setSubUsers(downlineUsers);
-                      }
-                    }}
-                    value={selectedRegion}
-                    disableClearable={false}
-                  />
-                </Col>
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Branch"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={branchFilterOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedBranchId(value);
-                      setSelectedUserId([]);
-                      getUsersData(selectedRegion, value);
-                      setPagination({ page: 1, limit: pagination.limit });
-                      fetchAllLeadsData({
-                        pageNumber: 1,
-                        branchParam: value,
-                      });
-                    }}
-                    value={selectedBranchId}
-                    disableClearable={false}
-                    disabled={selectedRegion == 3 ? true : false}
-                  />
-                </Col>
-              </>
+            {permissions.includes("Region-Wise Filtering") && (
+              <Col flex="0.8 1 0%">
+                <CommonSelectField
+                  height="33px"
+                  label="Select Region"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={regionOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedRegion(value);
+                    setSelectedBranchId(null);
+                    setSelectedUserId([]);
+                    setPagination({ page: 1, limit: pagination.limit });
+                    fetchAllLeadsData({
+                      pageNumber: 1,
+                      regionParam: value,
+                      branchParam: null,
+                    });
+                    if (value) {
+                      getUsersData(value, null);
+                      getBranchesData(value);
+                    } else {
+                      setBranchFilterOptions([]);
+                      setSubUsers(downlineUsers);
+                    }
+                  }}
+                  value={selectedRegion}
+                  disableClearable={false}
+                />
+              </Col>
+            )}
+            {permissions.includes("Branch-Wise Filtering") && (
+              <Col flex="0.8 1 0%">
+                <CommonSelectField
+                  height="33px"
+                  label="Select Branch"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={branchFilterOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedBranchId(value);
+                    setSelectedUserId([]);
+                    getUsersData(selectedRegion, value);
+                    setPagination({ page: 1, limit: pagination.limit });
+                    fetchAllLeadsData({
+                      pageNumber: 1,
+                      branchParam: value,
+                    });
+                  }}
+                  value={selectedBranchId}
+                  disableClearable={false}
+                  disabled={selectedRegion == 3 ? true : false}
+                />
+              </Col>
             )}
 
             {permissions.includes("User-Wise Filtering") && (
@@ -2875,24 +2869,18 @@ export default function Leads({
           sm={24}
           md={24}
           lg={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 2
-              : permissions.includes("Region and Branch Filtering")
-                ? 4
-                : permissions.includes("User-Wise Filtering")
-                  ? 6
-                  : 12
+            { 3: 2, 2: 4, 1: 6, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
           xxl={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 6
-              : permissions.includes("Region and Branch Filtering")
-                ? 4
-                : permissions.includes("User-Wise Filtering")
-                  ? 8
-                  : 12
+            { 3: 6, 2: 4, 1: 8, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
         >
           <div

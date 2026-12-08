@@ -493,8 +493,7 @@ export default function Batches({ mainType }) {
 
             {/* Region and Branch */}
 
-            {/* {permissions.includes("Region and Branch Filtering") && ( */}
-            <>
+            {/* {permissions.includes("Region-Wise Filtering") && ( */}
               <Col flex="0.8 1 0%">
                 <CommonSelectField
                   width="100%"
@@ -508,7 +507,9 @@ export default function Batches({ mainType }) {
                   disableClearable={false}
                 />
               </Col>
+            {/* )} */}
 
+            {/* {permissions.includes("Branch-Wise Filtering") && ( */}
               <Col flex="0.8 1 0%">
                 <CommonSelectField
                   label="Branch"
@@ -528,7 +529,6 @@ export default function Batches({ mainType }) {
                   disabled={!selectedRegionId || selectedRegionId == 3}
                 />
               </Col>
-            </>
             {/* )} */}
 
             {/* Date */}

@@ -931,6 +931,7 @@ function AccountsRegionalSection({
   cards,
   themeColor = "#0284c7",
   marginTop = 28,
+  highlightUserId = "",
 }) {
   return (
     <>
@@ -982,7 +983,8 @@ function AccountsRegionalSection({
                             ? `₹${Math.round(Number(card.totalAmount)).toLocaleString("en-IN")}`
                             : "0"}
                       </span>
-                      {card.id.startsWith("overall") ? (
+                      {card.id.startsWith("overall") ||
+                      card.rateLabel === "REGION TOTAL" ? (
                         <span
                           style={{
                             fontSize: "10px",
@@ -992,7 +994,9 @@ function AccountsRegionalSection({
                             letterSpacing: "0.3px",
                           }}
                         >
-                          TOTAL
+                          {card.rateLabel === "REGION TOTAL"
+                            ? "REGION TOTAL"
+                            : "TOTAL"}
                         </span>
                       ) : (
                         <span
@@ -1094,6 +1098,17 @@ function AccountsRegionalSection({
                             : 0,
                         );
 
+                        const isHighlightedUser = Boolean(
+                          highlightUserId &&
+                          (String(user.viewUserId || "").toUpperCase() ===
+                            highlightUserId ||
+                            String(user.id || "").toUpperCase() ===
+                              highlightUserId ||
+                            String(user.name || "")
+                              .toUpperCase()
+                              .startsWith(`${highlightUserId} -`)),
+                        );
+
                         return (
                           <div
                             key={user.id || idx}
@@ -1103,6 +1118,14 @@ function AccountsRegionalSection({
                               flexDirection: "column",
                               gap: 4,
                               padding: "5px 8px",
+                              ...(isHighlightedUser
+                                ? {
+                                    background: "#f5f3ff",
+                                    border: "1px solid #ddd6fe",
+                                    borderRadius: 6,
+                                    marginBottom: 2,
+                                  }
+                                : {}),
                             }}
                             title={`${user.name}: ${
                               user.count > 0
@@ -1124,7 +1147,9 @@ function AccountsRegionalSection({
                                   style={{
                                     fontSize: "11px",
                                     fontWeight: 700,
-                                    color: "#64748b",
+                                    color: isHighlightedUser
+                                      ? "#4f46e5"
+                                      : "#64748b",
                                     minWidth: 10,
                                     flexShrink: 0,
                                     lineHeight: "14px",
@@ -1132,9 +1157,32 @@ function AccountsRegionalSection({
                                 >
                                   {idx + 1}.
                                 </span>
-                                <span className="presales_subitem_text">
+                                <span
+                                  className="presales_subitem_text"
+                                  style={
+                                    isHighlightedUser
+                                      ? { fontWeight: 700, color: "#312e81" }
+                                      : undefined
+                                  }
+                                >
                                   {user.name}
                                 </span>
+                                {isHighlightedUser && (
+                                  <span
+                                    style={{
+                                      marginLeft: 5,
+                                      padding: "1px 5px",
+                                      fontSize: "9.5px",
+                                      fontWeight: 700,
+                                      borderRadius: 999,
+                                      background: "#ede9fe",
+                                      color: "#5b21b6",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    You
+                                  </span>
+                                )}
                               </span>
                               <span className="presales_funnel_subitem_count">
                                 {user.count > 0
@@ -1481,7 +1529,8 @@ function AccountsPdfExportTemplate({
       title: stripDivNum(baseCard.title),
       isOverall:
         baseCard.id?.startsWith("overall") ||
-        (Boolean(selectedBranchId) && baseCard.id?.startsWith("region-")),
+        (baseCard.id?.startsWith("region-") &&
+          baseCards.some((c) => c.id?.startsWith("branch-"))),
       customers: baseCard.customerCount || 0,
       sale_volume: getMetricVal(0),
       collection: getMetricVal(1),
@@ -3528,9 +3577,14 @@ export default function AccountsReport({
 }) {
   const downlineUsers = useSelector((state) => state.downlineusers) || [];
   const regionOptions = useSelector((state) => state.globalregionslist) || [];
+  const permissions = useSelector((state) => state.userpermissions) || [];
+  const hasAllRegionsPermission = permissions.includes(
+    "View Reports Across All Regions",
+  );
 
   const prevSelectedUserIdRef = useRef("[]");
   const selectedUserIdRef = useRef([]);
+  const accountsUsersRef = useRef([]);
   const reportContentRef = useRef(null);
   const pdfExportRef = useRef(null);
 
@@ -3546,16 +3600,17 @@ export default function AccountsReport({
         : "";
 
       if (userId.startsWith("HUB")) {
-        return { regionId: 3, disabled: true };
+        return { regionId: 3, disabled: true, viewUserId: userId };
       } else if (userId.startsWith("CHN")) {
-        return { regionId: 1, disabled: true };
+        return { regionId: 1, disabled: true, viewUserId: userId };
       } else if (userId.startsWith("BNG")) {
-        return { regionId: 2, disabled: true };
+        return { regionId: 2, disabled: true, viewUserId: userId };
       }
+      return { regionId: null, disabled: false, viewUserId: userId };
     } catch (e) {
       console.error("Error reading loginUserDetails:", e);
     }
-    return { regionId: null, disabled: false };
+    return { regionId: null, disabled: false, viewUserId: "" };
   };
 
   const roleRegionConfig = getRoleBasedRegionConfig();
@@ -3700,14 +3755,18 @@ export default function AccountsReport({
         sale_users.some((user) => user.user_id === downline.user_id),
       );
 
+      accountsUsersRef.current = sale_downlines;
       setAccountsUsers(sale_downlines);
 
+      const defaultUserIds = hasAllRegionsPermission
+        ? []
+        : sale_downlines.map((su) => su.user_id);
       const resolvedUsers =
-        overrides.user_ids !== undefined
+        Array.isArray(overrides.user_ids) && overrides.user_ids.length >= 1
           ? overrides.user_ids
           : selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
             ? selectedUserIdRef.current
-            : [];
+            : defaultUserIds;
 
       fetchAccountsData({
         startDate: startDate,
@@ -3719,9 +3778,10 @@ export default function AccountsReport({
       });
     } catch (error) {
       console.log("get accounts users error", error);
+      accountsUsersRef.current = [];
       setAccountsUsers([]);
       const resolvedUsers =
-        overrides.user_ids !== undefined
+        Array.isArray(overrides.user_ids) && overrides.user_ids.length >= 1
           ? overrides.user_ids
           : selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
             ? selectedUserIdRef.current
@@ -3795,11 +3855,13 @@ export default function AccountsReport({
         : selectedDates?.[1] || null,
       overrides.regionId !== undefined ? overrides.regionId : selectedRegionId,
       overrides.branchId !== undefined ? overrides.branchId : selectedBranchId,
-      overrides.user_ids !== undefined
+      Array.isArray(overrides.user_ids) && overrides.user_ids.length >= 1
         ? overrides.user_ids
         : (selectedUserIdRef.current || selectedUserId).length >= 1
           ? selectedUserIdRef.current || selectedUserId
-          : [],
+          : hasAllRegionsPermission
+            ? []
+            : (accountsUsersRef.current || []).map((su) => su.user_id),
       overrides.convenienceFeesType !== undefined
         ? overrides.convenienceFeesType
         : convenienceFeesType,
@@ -3815,12 +3877,15 @@ export default function AccountsReport({
     convenienceFees = convenienceFeesType,
   ) => {
     setIsLoading(true);
+    const defaultUserIds = hasAllRegionsPermission
+      ? []
+      : (accountsUsersRef.current || []).map((su) => su.user_id);
     const activeSelectedUsers =
       selectedUserIdRef.current && selectedUserIdRef.current.length >= 1
         ? selectedUserIdRef.current
-        : user_ids && user_ids.length >= 1 && selectedUserId.length >= 1
+        : Array.isArray(user_ids) && user_ids.length >= 1
           ? user_ids
-          : [];
+          : defaultUserIds;
 
     const startFmt = startDate
       ? moment(startDate).format("YYYY-MM-DD")
@@ -3909,10 +3974,13 @@ export default function AccountsReport({
         : [],
     });
 
-    const baseCacheKey = `${startFmt || ""}|${endFmt || ""}|${convenienceFees}|${JSON.stringify(activeSelectedUsers)}`;
-    const needsGlobalFetch =
-      Boolean(regionId || branchId) &&
-      globalReportCacheRef.current.cacheKey !== baseCacheKey;
+    const baseCacheKey = hasAllRegionsPermission
+      ? `all|${startFmt || ""}|${endFmt || ""}|${convenienceFees}|${JSON.stringify(activeSelectedUsers)}`
+      : `reg|${startFmt || ""}|${endFmt || ""}|${convenienceFees}|${regionId || ""}`;
+    const needsGlobalFetch = hasAllRegionsPermission
+      ? Boolean(regionId || branchId) &&
+        globalReportCacheRef.current.cacheKey !== baseCacheKey
+      : globalReportCacheRef.current.cacheKey !== baseCacheKey;
 
     try {
       const filteredPromise = getAccountsReportsCounts(payload);
@@ -3920,7 +3988,9 @@ export default function AccountsReport({
         ? getAccountsReportsCounts({
             start_date: startFmt,
             end_date: endFmt,
-            user_ids: activeSelectedUsers,
+            ...(!hasAllRegionsPermission &&
+              regionId && { region_id: regionId }),
+            user_ids: hasAllRegionsPermission ? activeSelectedUsers : [],
             convenience_fees_type: convenienceFees,
           }).catch(() => null)
         : Promise.resolve(null);
@@ -3936,7 +4006,7 @@ export default function AccountsReport({
         const mappedFiltered = mapApiResponse(apiData);
         setReportData(mappedFiltered);
 
-        if (!regionId && !branchId) {
+        if (hasAllRegionsPermission && !regionId && !branchId) {
           globalReportCacheRef.current = {
             cacheKey: baseCacheKey,
             data: mappedFiltered,
@@ -4031,12 +4101,19 @@ export default function AccountsReport({
   };
 
   const handleSelectUserBlur = async () => {
-    const value = selectedUserIdRef.current;
-    if (JSON.stringify(value) !== prevSelectedUserIdRef.current) {
-      prevSelectedUserIdRef.current = JSON.stringify(value);
-      fetchAccountsData({
-        user_ids: value.length >= 1 ? value : [],
-      });
+    const value =
+      selectedUserIdRef.current !== undefined
+        ? selectedUserIdRef.current
+        : selectedUserId;
+    const stringifiedValue = JSON.stringify(value || []);
+    if (prevSelectedUserIdRef.current === stringifiedValue) {
+      return;
+    }
+    prevSelectedUserIdRef.current = stringifiedValue;
+    if (Array.isArray(value) && value.length <= 0) {
+      fetchAccountsUsersData({ user_ids: [] });
+    } else {
+      fetchAccountsData({ user_ids: value });
     }
   };
 
@@ -4051,7 +4128,8 @@ export default function AccountsReport({
   // ---------------------------------------------------------------------------
   const DAILY_COLLECTION_TARGET = 300000; // ₹3,00,000 (3L) per day
 
-  const metricsReportData = globalReportData || reportData;
+  const metricsReportData =
+    hasAllRegionsPermission && globalReportData ? globalReportData : reportData;
 
   const accountsAnalytics = useMemo(() => {
     const saleVolume = Math.round(
@@ -4550,6 +4628,7 @@ export default function AccountsReport({
           if (!regUsersMap[key]) {
             regUsersMap[key] = {
               id: key,
+              viewUserId: u.view_user_id || "",
               name: displayName,
               count: amount,
               customer_count: admCount,
@@ -4622,10 +4701,12 @@ export default function AccountsReport({
       cardIndex,
       baseTotal = overallTotal,
       regName = "",
+      options = {},
     ) => {
       const brUsers = (br.users || [])
         .map((u) => ({
           id: u.user_id || u.view_user_id || u.user_name,
+          viewUserId: u.view_user_id || "",
           name: u.view_user_id
             ? `${u.view_user_id} - ${u.user_name}`
             : u.user_name,
@@ -4664,14 +4745,21 @@ export default function AccountsReport({
         brCustomerCount > 0 ? Math.round(brCount / brCustomerCount) : 0;
 
       const branchName = String(br.branch_name || br.name || "").toUpperCase();
+      const cardTitle = options.customTitle
+        ? `${cardIndex}. ${options.customTitle}`
+        : `${cardIndex}. ${branchName}`;
+      const rateLabel =
+        options.useOfRegionLabel && regName
+          ? `${pct}% of ${regName}`
+          : `${pct}% In ${br.branch_name || br.name}`;
 
       return {
         id: `branch-${br.branch_id || cardIndex}`,
-        title: `${cardIndex}. ${branchName}`,
+        title: cardTitle,
         totalAmount: brCount,
         totalFormatted:
           brCount > 0 ? `₹${Math.round(brCount).toLocaleString("en-IN")}` : "0",
-        rateLabel: `${pct}% In ${br.branch_name || br.name}`,
+        rateLabel,
         color: themeColor,
         customerCount: isSaleVolume ? brCustomerCount : undefined,
         avgAmount: isSaleVolume ? brAvg : undefined,
@@ -4690,7 +4778,210 @@ export default function AccountsReport({
     };
 
     // -------------------------------------------------------------------------
-    // State 3: Branch selected
+    // Restricted Users (!hasAllRegionsPermission):
+    // - NEVER show 1. OVERALL card
+    // - Card 1: Region Benchmark (1. <REGION> -> REGION TOTAL, all region users)
+    // - Tier 2 (Regional Manager, 2+ branches): 2..N branch cards with "% of <Region>"
+    // - Tier 3 (Branch/Team Lead, 2+ downliners in 1 branch): "<BRANCH> (MY TEAM)" with "% of <Region>"
+    //   (omits Virtual card if HUB team covers the whole region)
+    // - Tier 4 (Individual Executive / 1 downliner):
+    //   - HUB (single branch): ONLY "1. <REGION> PEER RANKING" (omits redundant 1-user Virtual card)
+    //   - Multi-branch region (Chennai/Bangalore): "1. <REGION> PEER RANKING" + "2. <BRANCH>" (full branch peers)
+    // -------------------------------------------------------------------------
+    if (!hasAllRegionsPermission) {
+      const extractRegionsList = (srcReport) => {
+        if (!srcReport) return [];
+        const srcMetric =
+          srcReport?.[resolvedNewKey] ||
+          srcReport?.[`${metricKey}_new`] ||
+          (metricKey === "new_payment_collection"
+            ? srcReport?.new_payment_new
+            : null) ||
+          (metricKey === "re_payment_collection"
+            ? srcReport?.re_payment_new
+            : null);
+        const rawList =
+          srcMetric?.user_customer_counts ||
+          srcReport?.[`${metricKey}_regions`] ||
+          srcReport?.region_branches_usersCounts ||
+          srcReport?.accounts_region_reports;
+        return Array.isArray(rawList) ? rawList : [];
+      };
+
+      const hasRealFilteredRegions =
+        Array.isArray(rawRegions) && rawRegions.length > 0;
+      const downlinerRegions = hasRealFilteredRegions ? rawRegions : apiRegions;
+      const allUsersRegions = extractRegionsList(globalReportData);
+      const effectiveRegionPool =
+        allUsersRegions.length > 0 ? allUsersRegions : downlinerRegions;
+
+      const matchReg = (list) =>
+        (activeRegionId
+          ? list.find(
+              (r) =>
+                String(r.region_id) === String(activeRegionId) ||
+                String(r.id) === String(activeRegionId) ||
+                String(r.region || r.region_name || "")
+                  .toLowerCase()
+                  .trim() === String(activeRegionId).toLowerCase().trim(),
+            )
+          : null) || list[0];
+
+      const regionForAllUsers = matchReg(effectiveRegionPool);
+      const regionForDownliners = matchReg(downlinerRegions);
+      const isSingleUserScope =
+        selectedUserId.length === 0 &&
+        (accountsUsers?.length > 0
+          ? accountsUsers.length
+          : downlineUsers?.length || 0) <= 1;
+
+      const cards = [];
+      let regCardTotal = overallTotal;
+      let regCardUsersCount = 0;
+
+      if (regionForAllUsers) {
+        const regCard = buildRegionCard(regionForAllUsers, 1, "REGION TOTAL");
+        const regDisplayUpper = String(
+          regionForAllUsers.region || regionForAllUsers.region_name || "",
+        ).toUpperCase();
+        if (isSingleUserScope) {
+          regCard.title = `1. ${regDisplayUpper} PEER RANKING`;
+        }
+        regCardTotal = regCard.totalAmount;
+        regCardUsersCount = regCard.users?.length || 0;
+        cards.push(regCard);
+      }
+
+      const activeFilterIds =
+        selectedUserId.length > 0
+          ? selectedUserId
+          : accountsUsers?.length > 0
+            ? accountsUsers.map((u) => u.user_id)
+            : downlineUsers?.length > 0
+              ? downlineUsers.map((u) => u.user_id)
+              : roleRegionConfig.viewUserId
+                ? [roleRegionConfig.viewUserId]
+                : [];
+      const allowedSet = new Set(
+        activeFilterIds.map((id) => String(id).trim()).filter(Boolean),
+      );
+
+      let rawDownlinerBranches = [];
+      if (isSingleUserScope && regionForAllUsers?.branches) {
+        // For individual executives in multi-branch regions (Chennai/Bangalore),
+        // show the full branch peer group they belong to rather than a 1-row duplicate.
+        rawDownlinerBranches = (regionForAllUsers.branches || []).filter((br) =>
+          (br.users || []).some(
+            (u) =>
+              allowedSet.has(String(u.user_id || "").trim()) ||
+              allowedSet.has(String(u.view_user_id || "").trim()),
+          ),
+        );
+      } else if (hasRealFilteredRegions && regionForDownliners?.branches) {
+        rawDownlinerBranches = regionForDownliners.branches;
+      } else if (regionForAllUsers?.branches) {
+        rawDownlinerBranches = (regionForAllUsers.branches || [])
+          .map((br) => {
+            const matchedUsers = (br.users || []).filter(
+              (u) =>
+                allowedSet.has(String(u.user_id || "").trim()) ||
+                allowedSet.has(String(u.view_user_id || "").trim()),
+            );
+            if (matchedUsers.length === 0) return null;
+            const brTotal = matchedUsers.reduce(
+              (sum, u) =>
+                sum +
+                (Number(
+                  u.amount !== undefined
+                    ? u.amount
+                    : u[metricKey] || u.count || 0,
+                ) || 0),
+              0,
+            );
+            const brCust = matchedUsers.reduce(
+              (sum, u) => sum + (Number(u.customer_count) || 0),
+              0,
+            );
+            return {
+              ...br,
+              total: brTotal,
+              customer_count: brCust,
+              users: matchedUsers,
+            };
+          })
+          .filter(Boolean);
+      } else {
+        rawDownlinerBranches = regionForDownliners?.branches || [];
+      }
+
+      const matchingBranches = activeBranchId
+        ? rawDownlinerBranches.filter(
+            (b) =>
+              String(b.branch_id || b.id) === String(activeBranchId) ||
+              String(b.branch_name || b.name || "")
+                .toLowerCase()
+                .trim() === String(activeBranchId).toLowerCase().trim(),
+          )
+        : rawDownlinerBranches;
+
+      const regDisplayName =
+        regionForAllUsers?.region ||
+        regionForAllUsers?.region_name ||
+        regionForDownliners?.region ||
+        regionForDownliners?.region_name ||
+        "";
+
+      const isSingleBranchHub =
+        isRegHub(regionForAllUsers || regionForDownliners) &&
+        matchingBranches.length <= 1;
+
+      if (!(isSingleUserScope && isSingleBranchHub)) {
+        const isTeamLeadSingleBranch =
+          !isSingleUserScope && matchingBranches.length === 1;
+
+        matchingBranches.forEach((br) => {
+          // If a HUB Lead manages every user in the region, omit duplicate Virtual card
+          if (
+            isSingleBranchHub &&
+            (br.users?.length || 0) >= regCardUsersCount &&
+            regCardUsersCount > 0
+          ) {
+            return;
+          }
+
+          const brNameUpper = String(
+            br.branch_name || br.name || "",
+          ).toUpperCase();
+          const showFilteredSuffix = selectedUserId.length > 0;
+          const showMyTeamSuffix =
+            !showFilteredSuffix &&
+            isTeamLeadSingleBranch &&
+            ((br.users?.length || 0) < regCardUsersCount || isSingleBranchHub);
+
+          cards.push(
+            buildBranchCard(
+              br,
+              cards.length + 1,
+              regCardTotal > 0 ? regCardTotal : overallTotal,
+              regDisplayName,
+              {
+                customTitle: showFilteredSuffix
+                  ? `${brNameUpper} (FILTERED)`
+                  : showMyTeamSuffix
+                    ? `${brNameUpper}`
+                    : null,
+                useOfRegionLabel: true,
+              },
+            ),
+          );
+        });
+      }
+
+      return cards;
+    }
+
+    // -------------------------------------------------------------------------
+    // State 3: Branch selected (All-Regions Admin)
     // Show: 1. Region Card (e.g. 1. CHENNAI), 2. Selected Branch Card (e.g. 2. VELACHERY)
     // -------------------------------------------------------------------------
     if (activeBranchId) {
@@ -5492,124 +5783,131 @@ export default function AccountsReport({
       {/* ====================================================================
           2. Filters Row (Date Range, Region, Branch, User)
           ==================================================================== */}
-      <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
-        <Col xs={24} sm={24} md={24} lg={23} xl={23} xxl={20}>
-          <Row gutter={12} align="middle">
-            <Col flex={"0.8 1 0%"}>
-              <div className="postsales_datetype_box">
-                <div className="postsales_datetype_toggle">
-                  <button
-                    type="button"
-                    className={`postsales_toggle_btn ${convenienceFeesType === "Yes" ? "active" : ""}`}
-                    onClick={() => handleConvenienceFeesChange("Yes")}
-                  >
-                    Include Conv.Fees
-                  </button>
-                  <button
-                    type="button"
-                    className={`postsales_toggle_btn ${convenienceFeesType === "No" ? "active" : ""}`}
-                    onClick={() => handleConvenienceFeesChange("No")}
-                  >
-                    Exclude Conv.Fees
-                  </button>
-                </div>
-              </div>
-            </Col>
-            {/* Date Picker */}
-            <Col flex="1.5 1 0%">
-              <CommonMuiCustomDatePicker
-                label="Filter by Date"
-                width="100%"
-                value={selectedDates}
-                onDateChange={(dates) => {
-                  setSelectedDates(dates);
-                  fetchAccountsData({
-                    startDate: dates?.[0],
-                    endDate: dates?.[1],
-                  });
-                }}
-              />
-            </Col>
+      {(() => {
+        const canFilterRegion = permissions.includes("Region-Wise Filtering");
+        const canFilterBranch = permissions.includes("Branch-Wise Filtering");
+        const canFilterUser = downlineUsers.length >= 2;
+        return (
+          <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
+            <Col span={24}>
+              <Row gutter={[12, 8]} align="middle">
+                <Col flex="0 0 auto">
+                  <div className="postsales_datetype_box">
+                    <div className="postsales_datetype_toggle">
+                      <button
+                        type="button"
+                        className={`postsales_toggle_btn ${convenienceFeesType === "Yes" ? "active" : ""}`}
+                        onClick={() => handleConvenienceFeesChange("Yes")}
+                      >
+                        Include Conv.Fees
+                      </button>
+                      <button
+                        type="button"
+                        className={`postsales_toggle_btn ${convenienceFeesType === "No" ? "active" : ""}`}
+                        onClick={() => handleConvenienceFeesChange("No")}
+                      >
+                        Exclude Conv.Fees
+                      </button>
+                    </div>
+                  </div>
+                </Col>
+                {/* Date Picker */}
+                <Col flex="1 1 240px" style={{ maxWidth: 290 }}>
+                  <CommonMuiCustomDatePicker
+                    label="Filter by Date"
+                    width="100%"
+                    value={selectedDates}
+                    onDateChange={(dates) => {
+                      setSelectedDates(dates);
+                      fetchAccountsData({
+                        startDate: dates?.[0],
+                        endDate: dates?.[1],
+                      });
+                    }}
+                  />
+                </Col>
 
-            {/* Region Select */}
-            <Col flex="0.8 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Region"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={regionOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedRegionId(value);
-                    setSelectedBranchId(null);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    fetchAccountsUsersData({
-                      regionId: value,
-                      branchId: null,
-                    });
-                    if (value) {
-                      getBranchesData(value);
-                    } else {
-                      setFilterBranchOptions([]);
-                    }
-                  }}
-                  value={selectedRegionId}
-                  disableClearable={isRegionDisabled ? true : false}
-                  disabled={isRegionDisabled}
-                />
-              )}
-            </Col>
+                {/* Region Select */}
+                {canFilterRegion && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Region"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={regionOptions}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setSelectedRegionId(value);
+                        setSelectedBranchId(null);
+                        prevSelectedUserIdRef.current = "[]";
+                        selectedUserIdRef.current = [];
+                        setSelectedUserId([]);
+                        fetchAccountsUsersData({
+                          regionId: value,
+                          branchId: null,
+                        });
+                        if (value) {
+                          getBranchesData(value);
+                        } else {
+                          setFilterBranchOptions([]);
+                        }
+                      }}
+                      value={selectedRegionId}
+                      disableClearable={isRegionDisabled ? true : false}
+                      disabled={isRegionDisabled}
+                    />
+                  </Col>
+                )}
 
-            {/* Branch Select */}
-            <Col flex="0.8 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Branch"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={filterBranchOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedBranchId(value);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    fetchAccountsUsersData({
-                      regionId: selectedRegionId,
-                      branchId: value,
-                    });
-                  }}
-                  value={selectedBranchId}
-                  disableClearable={false}
-                  disabled={selectedRegionId == 3 ? true : false}
-                />
-              )}
-            </Col>
+                {/* Branch Select */}
+                {canFilterBranch && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Branch"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={filterBranchOptions}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setSelectedBranchId(value);
+                        prevSelectedUserIdRef.current = "[]";
+                        selectedUserIdRef.current = [];
+                        setSelectedUserId([]);
+                        fetchAccountsUsersData({
+                          regionId: selectedRegionId,
+                          branchId: value,
+                        });
+                      }}
+                      value={selectedBranchId}
+                      disableClearable={false}
+                      disabled={selectedRegionId == 3 ? true : false}
+                    />
+                  </Col>
+                )}
 
-            {/* User Select */}
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonMultiSelectField
-                  height="34px"
-                  label="Select User"
-                  labelMarginTop="1px"
-                  labelFontSize="11px"
-                  width="100%"
-                  options={accountsUsers}
-                  onChange={handleSelectUser}
-                  onBlur={handleSelectUserBlur}
-                  value={selectedUserId}
-                />
-              )}
+                {/* User Select */}
+                {canFilterUser && (
+                  <Col flex="1 1 160px" style={{ maxWidth: 205 }}>
+                    <CommonMultiSelectField
+                      height="34px"
+                      label="Select User"
+                      labelMarginTop="1px"
+                      labelFontSize="11px"
+                      width="100%"
+                      options={accountsUsers}
+                      onChange={handleSelectUser}
+                      onBlur={handleSelectUserBlur}
+                      value={selectedUserId}
+                    />
+                  </Col>
+                )}
+              </Row>
             </Col>
           </Row>
-        </Col>
-      </Row>
+        );
+      })()}
 
       <Divider className="customer_statusupdate_divider" />
 
@@ -5633,16 +5931,32 @@ export default function AccountsReport({
             const isSelectedRegHub =
               selectedRegionId == 3 ||
               String(selectedRegionId).toLowerCase() === "hub";
-            const sectionTitle =
-              selectedBranchId && !isSelectedRegHub
+            const isSingleUserScope =
+              !hasAllRegionsPermission &&
+              selectedUserId.length === 0 &&
+              (accountsUsers?.length > 0
+                ? accountsUsers.length
+                : downlineUsers?.length || 0) <= 1;
+            const sectionTitle = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? `${sec.title} Summary & Peer Standing`
+                : isSelectedRegHub
+                  ? `${sec.title} Summary & Regional Distribution`
+                  : `Branch-Wise ${sec.title} Summary`
+              : selectedBranchId && !isSelectedRegHub
                 ? `${sec.title} Summary`
                 : selectedRegionId
                   ? isSelectedRegHub
                     ? `${sec.title} Summary & Regional Distribution`
                     : `Branch-Wise ${sec.title} Summary`
                   : `${sec.title} Summary & Regional Distribution`;
-            const badgeText =
-              selectedBranchId && !isSelectedRegHub
+            const badgeText = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? isSelectedRegHub
+                  ? "Region Peer Ranking"
+                  : "Region & Branch Peers"
+                : "Region & Branch Divisions"
+              : selectedBranchId && !isSelectedRegHub
                 ? "Region & Branch Divisions"
                 : selectedRegionId
                   ? isSelectedRegHub
@@ -5666,6 +5980,9 @@ export default function AccountsReport({
                 cards={cards}
                 themeColor={sec.themeColor}
                 marginTop={sIdx === 0 ? 6 : 28}
+                highlightUserId={
+                  !hasAllRegionsPermission ? roleRegionConfig.viewUserId : ""
+                }
               />
             );
           })}

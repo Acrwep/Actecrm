@@ -1756,7 +1756,7 @@ export default function Dashboard() {
       <Row>
         <Col span={20}>
           <Row gutter={16}>
-            {permissions.includes("Region and Branch Filtering") && (
+            {permissions.includes("Region-Wise Filtering") && (
               <Col flex="20%">
                 <div className="overallduecustomers_filterContainer">
                   <div style={{ flex: 1 }}>

@@ -1245,24 +1245,18 @@ export default function Admissions() {
           sm={24}
           md={24}
           lg={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 22
-              : permissions.includes("Region and Branch Filtering")
-                ? 20
-                : permissions.includes("User-Wise Filtering")
-                  ? 18
-                  : 12
+            { 3: 22, 2: 20, 1: 18, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
           xxl={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 18
-              : permissions.includes("Region and Branch Filtering")
-                ? 20
-                : permissions.includes("User-Wise Filtering")
-                  ? 16
-                  : 12
+            { 3: 18, 2: 20, 1: 16, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
         >
           <Row gutter={12} align="middle" wrap={false}>
@@ -1309,69 +1303,69 @@ export default function Admissions() {
                 />
               </div>
             </Col>
-            {permissions.includes("Region and Branch Filtering") && (
-              <>
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Region"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={regionOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedRegionId(value);
-                      setSelectedBranchId(null);
-                      setSelectedUserId([]);
-                      setPagination({
-                        page: 1,
-                      });
-                      fetchAdmissionsData({
-                        regionId: value,
-                        branchId: null,
-                        downliners: defaultAllDownliners,
-                        pageNumber: 1,
-                      });
-                      if (value) {
-                        getUsersData(value, null);
-                        getBranchesData(value);
-                      } else {
-                        setBranchOptions([]);
-                        setSubUsers(downlineUsers);
-                      }
-                    }}
-                    value={selectedRegionId}
-                    disableClearable={false}
-                  />
-                </Col>
+            {permissions.includes("Region-Wise Filtering") && (
+              <Col flex="0.8 1 0%">
+                <CommonSelectField
+                  height="33px"
+                  label="Select Region"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={regionOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedRegionId(value);
+                    setSelectedBranchId(null);
+                    setSelectedUserId([]);
+                    setPagination({
+                      page: 1,
+                    });
+                    fetchAdmissionsData({
+                      regionId: value,
+                      branchId: null,
+                      downliners: defaultAllDownliners,
+                      pageNumber: 1,
+                    });
+                    if (value) {
+                      getUsersData(value, null);
+                      getBranchesData(value);
+                    } else {
+                      setBranchOptions([]);
+                      setSubUsers(downlineUsers);
+                    }
+                  }}
+                  value={selectedRegionId}
+                  disableClearable={false}
+                />
+              </Col>
+            )}
 
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Branch"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={branchOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedBranchId(value);
-                      setSelectedUserId([]);
-                      getUsersData(selectedRegionId, value);
-                      setPagination({
-                        page: 1,
-                      });
-                      fetchAdmissionsData({
-                        branchId: value,
-                        downliners: defaultAllDownliners,
-                        pageNumber: 1,
-                      });
-                    }}
-                    value={selectedBranchId}
-                    disableClearable={false}
-                    disabled={selectedRegionId == 3 ? true : false}
-                  />
-                </Col>
-              </>
+            {permissions.includes("Branch-Wise Filtering") && (
+              <Col flex="0.8 1 0%">
+                <CommonSelectField
+                  height="33px"
+                  label="Select Branch"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={branchOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedBranchId(value);
+                    setSelectedUserId([]);
+                    getUsersData(selectedRegionId, value);
+                    setPagination({
+                      page: 1,
+                    });
+                    fetchAdmissionsData({
+                      branchId: value,
+                      downliners: defaultAllDownliners,
+                      pageNumber: 1,
+                    });
+                  }}
+                  value={selectedBranchId}
+                  disableClearable={false}
+                  disabled={selectedRegionId == 3 ? true : false}
+                />
+              </Col>
             )}
 
             {permissions.includes("User-Wise Filtering") && (
@@ -1434,24 +1428,18 @@ export default function Admissions() {
           sm={24}
           md={24}
           lg={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 2
-              : permissions.includes("Region and Branch Filtering")
-                ? 4
-                : permissions.includes("User-Wise Filtering")
-                  ? 6
-                  : 12
+            { 3: 2, 2: 4, 1: 6, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
           xxl={
-            permissions.includes("Region and Branch Filtering") &&
-            permissions.includes("User-Wise Filtering")
-              ? 6
-              : permissions.includes("Region and Branch Filtering")
-                ? 4
-                : permissions.includes("User-Wise Filtering")
-                  ? 8
-                  : 12
+            { 3: 6, 2: 4, 1: 8, 0: 12 }[
+              (permissions.includes("Region-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("Branch-Wise Filtering") ? 1 : 0) +
+                (permissions.includes("User-Wise Filtering") ? 1 : 0)
+            ]
           }
           style={{
             display: "flex",
