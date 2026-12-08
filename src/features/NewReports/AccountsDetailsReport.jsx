@@ -3555,7 +3555,7 @@ export default function AccountsDetailsReport({
       {/* ====================================================================
           3. Filters Row (Zero clipping/overlap, exact AccountsReport filters)
           ==================================================================== */}
-      <Row gutter={[12, 8]} align="middle" style={{ marginTop: 0 }}>
+      <Row gutter={[12, 8]} style={{ marginTop: 0 }}>
         <Col xs={24} sm={24} md={24} lg={23} xl={23} xxl={20}>
           <Row gutter={12} align="middle">
             <Col flex={"0.8 1 0%"}>
@@ -3628,81 +3628,83 @@ export default function AccountsDetailsReport({
               )}
             </Col>
 
-            {downlineUsers.length >= 2 && (
-              <>
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Region"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={regionOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedRegionId(value);
-                      setSelectedBranchId(null);
-                      prevSelectedUserIdRef.current = "[]";
-                      selectedUserIdRef.current = [];
-                      setSelectedUserId([]);
-                      fetchUsersDropdown(value, null);
-                      if (value) {
-                        getBranchesData(value);
-                      } else {
-                        setFilterBranchOptions([]);
-                      }
-                      fetchDetailsData({
-                        regionId: value,
-                        branchId: null,
-                        user_ids: [],
-                      });
-                    }}
-                    value={selectedRegionId}
-                    disableClearable={isRegionDisabled}
-                    disabled={isRegionDisabled}
-                  />
-                </Col>
+            <Col flex="0.8 1 0%">
+              {downlineUsers.length >= 2 && (
+                <CommonSelectField
+                  height="33px"
+                  label="Select Region"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={regionOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedRegionId(value);
+                    setSelectedBranchId(null);
+                    prevSelectedUserIdRef.current = "[]";
+                    selectedUserIdRef.current = [];
+                    setSelectedUserId([]);
+                    fetchUsersDropdown(value, null);
+                    if (value) {
+                      getBranchesData(value);
+                    } else {
+                      setFilterBranchOptions([]);
+                    }
+                    fetchDetailsData({
+                      regionId: value,
+                      branchId: null,
+                      user_ids: [],
+                    });
+                  }}
+                  value={selectedRegionId}
+                  disableClearable={isRegionDisabled}
+                  disabled={isRegionDisabled}
+                />
+              )}
+            </Col>
 
-                <Col flex="0.8 1 0%">
-                  <CommonSelectField
-                    height="33px"
-                    label="Select Branch"
-                    labelMarginTop="0px"
-                    labelFontSize="11px"
-                    options={filterBranchOptions}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedBranchId(value);
-                      prevSelectedUserIdRef.current = "[]";
-                      selectedUserIdRef.current = [];
-                      setSelectedUserId([]);
-                      fetchUsersDropdown(selectedRegionId, value);
-                      fetchDetailsData({
-                        regionId: selectedRegionId,
-                        branchId: value,
-                        user_ids: [],
-                      });
-                    }}
-                    value={selectedBranchId}
-                    disableClearable={false}
-                    disabled={selectedRegionId == 3}
-                  />
-                </Col>
+            <Col flex="0.8 1 0%">
+              {downlineUsers.length >= 2 && (
+                <CommonSelectField
+                  height="33px"
+                  label="Select Branch"
+                  labelMarginTop="0px"
+                  labelFontSize="11px"
+                  options={filterBranchOptions}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedBranchId(value);
+                    prevSelectedUserIdRef.current = "[]";
+                    selectedUserIdRef.current = [];
+                    setSelectedUserId([]);
+                    fetchUsersDropdown(selectedRegionId, value);
+                    fetchDetailsData({
+                      regionId: selectedRegionId,
+                      branchId: value,
+                      user_ids: [],
+                    });
+                  }}
+                  value={selectedBranchId}
+                  disableClearable={false}
+                  disabled={selectedRegionId == 3}
+                />
+              )}
+            </Col>
 
-                <Col flex="1 1 0%">
-                  <CommonMultiSelectField
-                    height="34px"
-                    label="Select User"
-                    labelMarginTop="1px"
-                    labelFontSize="11px"
-                    width="100%"
-                    options={accountsUsers}
-                    onChange={handleSelectUser}
-                    onBlur={handleSelectUserBlur}
-                    value={selectedUserId}
-                  />
-                </Col>
-              </>
-            )}
+            <Col flex="1 1 0%">
+              {downlineUsers.length >= 2 && (
+                <CommonMultiSelectField
+                  height="34px"
+                  label="Select User"
+                  labelMarginTop="1px"
+                  labelFontSize="11px"
+                  width="100%"
+                  options={accountsUsers}
+                  onChange={handleSelectUser}
+                  onBlur={handleSelectUserBlur}
+                  value={selectedUserId}
+                />
+              )}
+            </Col>
           </Row>
         </Col>
       </Row>
