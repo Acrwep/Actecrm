@@ -1094,6 +1094,10 @@ export default function AdmissionDetailsReport({
 }) {
   const downlineUsers = useSelector((state) => state.downlineusers) || [];
   const regionOptions = useSelector((state) => state.globalregionslist) || [];
+  const permissions = useSelector((state) => state.userpermissions) || [];
+  const hasAllRegionsPermission = permissions.includes(
+    "View Reports Across All Regions",
+  );
   const roleRegionConfig = useMemo(() => getRoleBasedRegionConfig(), []);
 
   const [selectedDates, setSelectedDates] = useState(
@@ -1122,6 +1126,8 @@ export default function AdmissionDetailsReport({
 
   const selectedUserIdRef = useRef(selectedUserId);
   const prevSelectedUserIdRef = useRef(JSON.stringify(selectedUserId));
+  const counselorUsersRef = useRef([]);
+  const didInitFetchRef = useRef(false);
   const pdfTemplateRef = useRef(null);
   const matrixTooltipRef = useRef(null);
 
@@ -1224,29 +1230,6 @@ export default function AdmissionDetailsReport({
     }
   };
 
-  const fetchUsersDropdown = async (regionId, branchId) => {
-    const activeRoles = roleIds ? [roleIds.sale_role_id].filter(Boolean) : [];
-    const payload = {
-      ...(activeRoles.length > 0 && { roles: activeRoles }),
-      ...(regionId && { region_id: regionId }),
-      ...(branchId && { branch_id: branchId }),
-      page: 1,
-      limit: 1000,
-    };
-    try {
-      const response = await getUsersByTheirRole(payload);
-      const sale_users = response?.data?.data || [];
-      const downlines = downlineUsers.filter((downline) =>
-        sale_users.some((user) => user.user_id === downline.user_id),
-      );
-      const activeList = downlines.length > 0 ? downlines : sale_users;
-      setCounselorUsers(activeList);
-    } catch (err) {
-      console.error("get admissions users error", err);
-      setCounselorUsers([]);
-    }
-  };
-
   const fetchDetailsData = async (overrides = {}) => {
     const startDate =
       overrides.startDate !== undefined
@@ -1262,10 +1245,24 @@ export default function AdmissionDetailsReport({
       overrides.regionId !== undefined ? overrides.regionId : selectedRegionId;
     const branchId =
       overrides.branchId !== undefined ? overrides.branchId : selectedBranchId;
+    const activeDropdownList =
+      counselorUsersRef.current.length > 0
+        ? counselorUsersRef.current
+        : counselorUsers.length > 0
+          ? counselorUsers
+          : downlineUsers;
+    const defaultUserIds = hasAllRegionsPermission
+      ? []
+      : activeDropdownList.map((su) => su.user_id);
+    const activeSelected = selectedUserIdRef.current || [];
     const users =
       overrides.user_ids !== undefined
-        ? overrides.user_ids
-        : selectedUserIdRef.current || [];
+        ? Array.isArray(overrides.user_ids) && overrides.user_ids.length >= 1
+          ? overrides.user_ids
+          : defaultUserIds
+        : activeSelected.length >= 1
+          ? activeSelected
+          : defaultUserIds;
     const activeDateType =
       overrides.dateType !== undefined ? overrides.dateType : dateType;
 
@@ -1309,6 +1306,64 @@ export default function AdmissionDetailsReport({
     }
   };
 
+  const fetchUsersAndDetails = async (overrides = {}) => {
+    const regionId =
+      overrides.regionId !== undefined ? overrides.regionId : selectedRegionId;
+    const branchId =
+      overrides.branchId !== undefined ? overrides.branchId : selectedBranchId;
+    const activeRoles = roleIds ? [roleIds.sale_role_id].filter(Boolean) : [];
+    const payload = {
+      ...(activeRoles.length > 0 && { roles: activeRoles }),
+      ...(regionId && { region_id: regionId }),
+      ...(branchId && { branch_id: branchId }),
+      page: 1,
+      limit: 1000,
+    };
+
+    setIsLoading(true);
+    let activeList = [];
+    try {
+      const response = await getUsersByTheirRole(payload);
+      const sale_users = response?.data?.data || [];
+      const downlines = downlineUsers.filter((downline) =>
+        sale_users.some((user) => user.user_id === downline.user_id),
+      );
+      activeList = hasAllRegionsPermission
+        ? downlines.length > 0
+          ? downlines
+          : sale_users
+        : downlines.length > 0
+          ? downlines
+          : downlineUsers;
+    } catch (err) {
+      console.error("get admissions users error", err);
+      activeList = hasAllRegionsPermission ? [] : downlineUsers;
+    }
+
+    counselorUsersRef.current = activeList;
+    setCounselorUsers(activeList);
+
+    const defaultUserIds = hasAllRegionsPermission
+      ? []
+      : activeList.map((su) => su.user_id);
+    const activeSelected = selectedUserIdRef.current || [];
+    const resolvedUserIds =
+      overrides.user_ids !== undefined
+        ? Array.isArray(overrides.user_ids) && overrides.user_ids.length >= 1
+          ? overrides.user_ids
+          : defaultUserIds
+        : activeSelected.length >= 1
+          ? activeSelected
+          : defaultUserIds;
+
+    await fetchDetailsData({
+      ...overrides,
+      regionId,
+      branchId,
+      user_ids: resolvedUserIds,
+    });
+  };
+
   // Initial mount setup
   useEffect(() => {
     const initDates =
@@ -1323,8 +1378,10 @@ export default function AdmissionDetailsReport({
     if (initReg) {
       getBranchesData(initReg);
     }
-    fetchUsersDropdown(initReg, initialBranchId);
-    fetchDetailsData({
+    if (roleIds) {
+      didInitFetchRef.current = true;
+    }
+    fetchUsersAndDetails({
       startDate: initDates[0],
       endDate: initDates[1],
       modeOfTraining: initialModeOfTraining || null,
@@ -1336,7 +1393,13 @@ export default function AdmissionDetailsReport({
 
   useEffect(() => {
     if (roleIds) {
-      fetchUsersDropdown(selectedRegionId, selectedBranchId);
+      if (!didInitFetchRef.current) {
+        didInitFetchRef.current = true;
+        fetchUsersAndDetails({
+          regionId: selectedRegionId,
+          branchId: selectedBranchId,
+        });
+      }
     }
   }, [roleIds]);
 
@@ -1361,8 +1424,7 @@ export default function AdmissionDetailsReport({
     } else {
       setFilterBranchOptions([]);
     }
-    fetchUsersDropdown(roleConfig.regionId, null);
-    fetchDetailsData({
+    fetchUsersAndDetails({
       dateType: "date",
       startDate: defaultDates[0],
       endDate: defaultDates[1],
@@ -3187,158 +3249,172 @@ export default function AdmissionDetailsReport({
       </div>
 
       {/* 3. Filters Row */}
-      <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
-        <Col xs={24} sm={24} md={24} lg={22}>
-          <Row gutter={12} align="middle" wrap={false}>
-            <Col flex="1.5 1 0%">
-              {isMonthWise ? (
-                <CommonDoubleMonthPicker
-                  label="Select Months"
-                  value={selectedMonths}
-                  onChange={(dates) => {
-                    if (dates && dates.length === 2 && dates[0] && dates[1]) {
-                      setSelectedMonths([
-                        dates[0].format("YYYY-MM"),
-                        dates[1].format("YYYY-MM"),
-                      ]);
-                      const customizeDate = customizeStartDateAndEndDate(dates);
-                      setSelectedDates(customizeDate);
-                      fetchDetailsData({
-                        dateType: "month",
-                        startDate: customizeDate[0],
-                        endDate: customizeDate[1],
-                      });
-                    } else {
-                      const fallbackMonths = getLast3Months();
-                      const customizeDate =
-                        customizeStartDateAndEndDate(fallbackMonths);
-                      setSelectedMonths(fallbackMonths);
-                      setSelectedDates(customizeDate);
-                      fetchDetailsData({
-                        dateType: "month",
-                        startDate: customizeDate[0],
-                        endDate: customizeDate[1],
-                      });
-                    }
-                  }}
-                />
-              ) : (
-                <CommonMuiCustomDatePicker
-                  label="Filter by Joining Date"
-                  width="100%"
-                  value={selectedDates}
-                  onDateChange={(dates) => {
-                    setSelectedDates(dates);
-                    fetchDetailsData({
-                      dateType: "date",
-                      startDate: dates?.[0],
-                      endDate: dates?.[1],
-                    });
-                  }}
-                />
-              )}
-            </Col>
+      {(() => {
+        const canFilterRegion = permissions.includes("Region-Wise Filtering");
+        const canFilterBranch = permissions.includes("Branch-Wise Filtering");
+        const canFilterUser = downlineUsers.length >= 2;
+        return (
+          <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
+            <Col span={24}>
+              <Row gutter={[12, 8]} align="middle">
+                <Col
+                  flex={isMonthWise ? "0 0 auto" : "1 1 240px"}
+                  style={isMonthWise ? undefined : { maxWidth: 290 }}
+                >
+                  {isMonthWise ? (
+                    <CommonDoubleMonthPicker
+                      label="Select Months"
+                      value={selectedMonths}
+                      onChange={(dates) => {
+                        if (
+                          dates &&
+                          dates.length === 2 &&
+                          dates[0] &&
+                          dates[1]
+                        ) {
+                          setSelectedMonths([
+                            dates[0].format("YYYY-MM"),
+                            dates[1].format("YYYY-MM"),
+                          ]);
+                          const customizeDate =
+                            customizeStartDateAndEndDate(dates);
+                          setSelectedDates(customizeDate);
+                          fetchDetailsData({
+                            dateType: "month",
+                            startDate: customizeDate[0],
+                            endDate: customizeDate[1],
+                          });
+                        } else {
+                          const fallbackMonths = getLast3Months();
+                          const customizeDate =
+                            customizeStartDateAndEndDate(fallbackMonths);
+                          setSelectedMonths(fallbackMonths);
+                          setSelectedDates(customizeDate);
+                          fetchDetailsData({
+                            dateType: "month",
+                            startDate: customizeDate[0],
+                            endDate: customizeDate[1],
+                          });
+                        }
+                      }}
+                    />
+                  ) : (
+                    <CommonMuiCustomDatePicker
+                      label="Filter by Joining Date"
+                      width="100%"
+                      value={selectedDates}
+                      onDateChange={(dates) => {
+                        setSelectedDates(dates);
+                        fetchDetailsData({
+                          dateType: "date",
+                          startDate: dates?.[0],
+                          endDate: dates?.[1],
+                        });
+                      }}
+                    />
+                  )}
+                </Col>
 
-            <Col flex={downlineUsers.length < 2 ? "1.1 1 0%" : "1 1 0%"}>
-              <CommonSelectField
-                height="33px"
-                label="Select Mode Of Training"
-                labelMarginTop="0px"
-                labelFontSize="10.5px"
-                options={[
-                  { id: "Online", name: " Online" },
-                  { id: "Classroom", name: " Classroom" },
-                ]}
-                width="100%"
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedModeOfTraining(val);
-                  fetchDetailsData({ modeOfTraining: val });
-                }}
-                value={selectedModeOfTraining}
-              />
-            </Col>
+                <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                  <CommonSelectField
+                    height="33px"
+                    label="Select Mode Of Training"
+                    labelMarginTop="0px"
+                    labelFontSize="10.5px"
+                    options={[
+                      { id: "Online", name: " Online" },
+                      { id: "Classroom", name: " Classroom" },
+                    ]}
+                    width="100%"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedModeOfTraining(val);
+                      fetchDetailsData({ modeOfTraining: val });
+                    }}
+                    value={selectedModeOfTraining}
+                  />
+                </Col>
 
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Region"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={regionOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedRegionId(value);
-                    setSelectedBranchId(null);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    if (value) {
-                      getBranchesData(value);
-                    } else {
-                      setFilterBranchOptions([]);
-                    }
-                    fetchUsersDropdown(value, null);
-                    fetchDetailsData({
-                      regionId: value,
-                      branchId: null,
-                      user_ids: [],
-                    });
-                  }}
-                  value={selectedRegionId}
-                  disableClearable={isRegionDisabled ? true : false}
-                  disabled={isRegionDisabled}
-                />
-              )}
-            </Col>
+                {canFilterRegion && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Region"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={regionOptions}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setSelectedRegionId(value);
+                        setSelectedBranchId(null);
+                        prevSelectedUserIdRef.current = "[]";
+                        selectedUserIdRef.current = [];
+                        setSelectedUserId([]);
+                        if (value) {
+                          getBranchesData(value);
+                        } else {
+                          setFilterBranchOptions([]);
+                        }
+                        fetchUsersAndDetails({
+                          regionId: value,
+                          branchId: null,
+                          user_ids: [],
+                        });
+                      }}
+                      value={selectedRegionId}
+                      disableClearable={isRegionDisabled ? true : false}
+                      disabled={isRegionDisabled}
+                    />
+                  </Col>
+                )}
 
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Branch"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={filterBranchOptions}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setSelectedBranchId(value);
-                    prevSelectedUserIdRef.current = "[]";
-                    selectedUserIdRef.current = [];
-                    setSelectedUserId([]);
-                    fetchUsersDropdown(selectedRegionId, value);
-                    fetchDetailsData({
-                      regionId: selectedRegionId,
-                      branchId: value,
-                      user_ids: [],
-                    });
-                  }}
-                  value={selectedBranchId}
-                  disableClearable={false}
-                  disabled={selectedRegionId == 3 ? true : false}
-                />
-              )}
-            </Col>
+                {canFilterBranch && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Branch"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={filterBranchOptions}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setSelectedBranchId(value);
+                        prevSelectedUserIdRef.current = "[]";
+                        selectedUserIdRef.current = [];
+                        setSelectedUserId([]);
+                        fetchUsersAndDetails({
+                          regionId: selectedRegionId,
+                          branchId: value,
+                          user_ids: [],
+                        });
+                      }}
+                      value={selectedBranchId}
+                      disableClearable={false}
+                      disabled={selectedRegionId == 3 ? true : false}
+                    />
+                  </Col>
+                )}
 
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonMultiSelectField
-                  height="34px"
-                  label="Select User"
-                  labelMarginTop="1px"
-                  labelFontSize="11px"
-                  width="100%"
-                  options={counselorUsers}
-                  onChange={handleSelectUser}
-                  onBlur={handleSelectUserBlur}
-                  value={selectedUserId}
-                />
-              )}
+                {canFilterUser && (
+                  <Col flex="1 1 160px" style={{ maxWidth: 205 }}>
+                    <CommonMultiSelectField
+                      height="34px"
+                      label="Select User"
+                      labelMarginTop="1px"
+                      labelFontSize="11px"
+                      width="100%"
+                      options={counselorUsers}
+                      onChange={handleSelectUser}
+                      onBlur={handleSelectUserBlur}
+                      value={selectedUserId}
+                    />
+                  </Col>
+                )}
+              </Row>
             </Col>
           </Row>
-        </Col>
-      </Row>
+        );
+      })()}
 
       <Divider className="customer_statusupdate_divider" />
 

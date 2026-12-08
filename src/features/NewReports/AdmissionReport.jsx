@@ -2581,11 +2581,20 @@ export default function AdmissionReport({
   summaryStartAndEndDate = [],
   roleIds,
 }) {
-  const downlineUsers = useSelector((state) => state.downlineusers) || [];
+  const rawDownlineUsers = useSelector((state) => state.downlineusers);
+  const downlineUsers = useMemo(
+    () => (Array.isArray(rawDownlineUsers) ? rawDownlineUsers : []),
+    [rawDownlineUsers],
+  );
   const regionOptions = useSelector((state) => state.globalregionslist) || [];
+  const permissions = useSelector((state) => state.userpermissions) || [];
+  const hasAllRegionsPermission = permissions.includes(
+    "View Reports Across All Regions",
+  );
 
   const prevSelectedUserIdRef = useRef("[]");
   const selectedUserIdRef = useRef([]);
+  const counselorUsersRef = useRef([]);
   const reportContentRef = useRef(null);
   const pdfExportRef = useRef(null);
 
@@ -2601,16 +2610,17 @@ export default function AdmissionReport({
         : "";
 
       if (userId.startsWith("HUB")) {
-        return { regionId: 3, disabled: true };
+        return { regionId: 3, disabled: true, viewUserId: userId };
       } else if (userId.startsWith("CHN")) {
-        return { regionId: 1, disabled: true };
+        return { regionId: 1, disabled: true, viewUserId: userId };
       } else if (userId.startsWith("BNG")) {
-        return { regionId: 2, disabled: true };
+        return { regionId: 2, disabled: true, viewUserId: userId };
       }
+      return { regionId: null, disabled: false, viewUserId: userId };
     } catch (e) {
       console.error("Error reading loginUserDetails:", e);
     }
-    return { regionId: null, disabled: false };
+    return { regionId: null, disabled: false, viewUserId: "" };
   };
 
   const roleRegionConfig = getRoleBasedRegionConfig();
@@ -2740,7 +2750,14 @@ export default function AdmissionReport({
       const downlines = downlineUsers.filter((downline) =>
         users.some((user) => user.user_id === downline.user_id),
       );
-      const activeCounselors = downlines.length > 0 ? downlines : users;
+      const activeCounselors = hasAllRegionsPermission
+        ? downlines.length > 0
+          ? downlines
+          : users
+        : downlines.length > 0
+          ? downlines
+          : downlineUsers;
+      counselorUsersRef.current = activeCounselors;
       setCounselorUsers(activeCounselors);
       console.log("admission sale users", activeCounselors);
 
@@ -2748,8 +2765,12 @@ export default function AdmissionReport({
         overrides.user_ids !== undefined
           ? overrides.user_ids.length >= 1
             ? overrides.user_ids
-            : activeCounselors.map((su) => su.user_id)
-          : activeCounselors.map((su) => su.user_id);
+            : hasAllRegionsPermission
+              ? []
+              : activeCounselors.map((su) => su.user_id)
+          : hasAllRegionsPermission
+            ? []
+            : activeCounselors.map((su) => su.user_id);
 
       getAdmissionReportsData(
         startDate,
@@ -2761,14 +2782,22 @@ export default function AdmissionReport({
       );
     } catch (error) {
       console.log("get counselor users error", error);
-      setCounselorUsers([]);
+      const fallbackCounselors = hasAllRegionsPermission ? [] : downlineUsers;
+      counselorUsersRef.current = fallbackCounselors;
+      setCounselorUsers(fallbackCounselors);
+      const fallbackUserIds =
+        overrides.user_ids && overrides.user_ids.length >= 1
+          ? overrides.user_ids
+          : hasAllRegionsPermission
+            ? []
+            : fallbackCounselors.map((su) => su.user_id);
       getAdmissionReportsData(
         startDate,
         endDate,
         modeOfClass,
         regionId,
         branchId,
-        overrides.user_ids || [],
+        fallbackUserIds,
       );
     }
   };
@@ -2823,6 +2852,25 @@ export default function AdmissionReport({
   };
 
   const fetchAdmissionData = (overrides = {}) => {
+    const activeDropdownList =
+      counselorUsersRef.current.length > 0
+        ? counselorUsersRef.current
+        : counselorUsers.length > 0
+          ? counselorUsers
+          : downlineUsers;
+    const defaultUserIds = hasAllRegionsPermission
+      ? []
+      : activeDropdownList.map((su) => su.user_id);
+    const activeSelected = selectedUserIdRef.current || selectedUserId || [];
+    const resolvedUserIds =
+      overrides.user_ids !== undefined
+        ? overrides.user_ids.length >= 1
+          ? overrides.user_ids
+          : defaultUserIds
+        : activeSelected.length >= 1
+          ? activeSelected
+          : defaultUserIds;
+
     getAdmissionReportsData(
       overrides.startDate !== undefined
         ? overrides.startDate
@@ -2835,11 +2883,7 @@ export default function AdmissionReport({
         : selectedModeOfTraining,
       overrides.regionId !== undefined ? overrides.regionId : selectedRegionId,
       overrides.branchId !== undefined ? overrides.branchId : selectedBranchId,
-      overrides.user_ids !== undefined
-        ? overrides.user_ids
-        : (selectedUserIdRef.current || selectedUserId).length >= 1
-          ? selectedUserIdRef.current || selectedUserId
-          : counselorUsers.map((su) => su.user_id),
+      resolvedUserIds,
     );
   };
 
@@ -2878,10 +2922,15 @@ export default function AdmissionReport({
     };
 
     const explicitUsers = selectedUserIdRef.current || [];
-    const baseCacheKey = `${startFmt || ""}|${endFmt || ""}|${mode_of_training || ""}|${JSON.stringify(explicitUsers)}`;
-    const needsGlobalRegionsFetch =
-      Boolean(regionId || branchId) &&
-      globalRegionsCacheRef.current.cacheKey !== baseCacheKey;
+    const baseCacheKey = `${startFmt || ""}|${endFmt || ""}|${mode_of_training || ""}|${
+      hasAllRegionsPermission
+        ? `admin|${JSON.stringify(explicitUsers)}`
+        : `restricted|${regionId || ""}`
+    }`;
+    const needsGlobalRegionsFetch = hasAllRegionsPermission
+      ? Boolean(regionId || branchId) &&
+        globalRegionsCacheRef.current.cacheKey !== baseCacheKey
+      : globalRegionsCacheRef.current.cacheKey !== baseCacheKey;
 
     try {
       const filteredPromise = getAdmissionsReportsCounts(payload);
@@ -2890,7 +2939,11 @@ export default function AdmissionReport({
             start_date: startFmt,
             end_date: endFmt,
             ...(mode_of_training && { mode_of_class: mode_of_training }),
-            user_ids: explicitUsers.length >= 1 ? explicitUsers : [],
+            ...(!hasAllRegionsPermission && regionId && { region: regionId }),
+            user_ids:
+              hasAllRegionsPermission && explicitUsers.length >= 1
+                ? explicitUsers
+                : [],
           }).catch(() => null)
         : Promise.resolve(null);
 
@@ -2924,7 +2977,7 @@ export default function AdmissionReport({
           region_branches_usersCounts: filteredRegions,
         });
 
-        if (!regionId && !branchId) {
+        if (hasAllRegionsPermission && !regionId && !branchId) {
           const nextGlobal = {
             totalCount: Number(apiData.admission?.total_count) || 0,
             regions: filteredRegions,
@@ -3018,6 +3071,14 @@ export default function AdmissionReport({
     const value = e.target.value;
     selectedUserIdRef.current = value;
     setSelectedUserId(value);
+    if (
+      Array.isArray(value) &&
+      value.length === 0 &&
+      prevSelectedUserIdRef.current !== "[]"
+    ) {
+      prevSelectedUserIdRef.current = "[]";
+      fetchAdmissionData();
+    }
   };
 
   const handleSelectUserBlur = async () => {
@@ -3033,7 +3094,7 @@ export default function AdmissionReport({
     prevSelectedUserIdRef.current = stringifiedValue;
 
     if (Array.isArray(value) && value.length <= 0) {
-      fetchCounselorUsersData();
+      fetchAdmissionData();
     } else {
       fetchAdmissionData({ user_ids: value });
     }
@@ -3344,6 +3405,7 @@ export default function AdmissionReport({
           if (!allUsersMap[key]) {
             allUsersMap[key] = {
               id: key,
+              viewUserId: u.view_user_id || "",
               name: displayName,
               count: count,
             };
@@ -3372,7 +3434,12 @@ export default function AdmissionReport({
       users: overallUsers,
     };
 
-    const buildRegionCard = (reg, cardIndex, paletteIdx = 0) => {
+    const buildRegionCard = (
+      reg,
+      cardIndex,
+      paletteIdx = 0,
+      customRateLabel = null,
+    ) => {
       const regUsersMap = {};
       let calculatedRegTotal = 0;
       (reg.branches || []).forEach((br) => {
@@ -3387,6 +3454,7 @@ export default function AdmissionReport({
           if (!regUsersMap[key]) {
             regUsersMap[key] = {
               id: key,
+              viewUserId: u.view_user_id || "",
               name: displayName,
               count: count,
             };
@@ -3409,16 +3477,27 @@ export default function AdmissionReport({
         regionName: reg.region || reg.region_name,
         title: `${cardIndex}. ${String(reg.region || reg.region_name || "").toUpperCase()}`,
         totalAdmissions: regCount,
-        rateLabel: `${pct}% In ${reg.region || reg.region_name}`,
+        rateLabel:
+          customRateLabel !== null
+            ? customRateLabel
+            : `${pct}% In ${reg.region || reg.region_name}`,
         color: REGION_PALETTE[paletteIdx % REGION_PALETTE.length],
         users: regUsers,
       };
     };
 
-    const buildBranchCard = (br, cardIndex, paletteIdx = 0) => {
+    const buildBranchCard = (
+      br,
+      cardIndex,
+      paletteIdx = 0,
+      baseTotal = overallTotal,
+      regName = "",
+      options = {},
+    ) => {
       const brUsers = (br.users || [])
         .map((u) => ({
           id: u.user_id || u.view_user_id || u.user_name,
+          viewUserId: u.view_user_id || "",
           name: u.view_user_id
             ? `${u.view_user_id} - ${u.user_name}`
             : u.user_name,
@@ -3428,16 +3507,27 @@ export default function AdmissionReport({
 
       const calculatedBrTotal = brUsers.reduce((sum, u) => sum + u.count, 0);
       const brCount = Number(br.total_count) || calculatedBrTotal || 0;
+      const targetBase = baseTotal > 0 ? baseTotal : overallTotal;
       const pct =
-        overallTotal > 0 ? ((brCount / overallTotal) * 100).toFixed(1) : "0.0";
+        targetBase > 0 ? ((brCount / targetBase) * 100).toFixed(1) : "0.0";
+      const branchNameUpper = String(
+        br.branch_name || br.name || "",
+      ).toUpperCase();
+      const cardTitle = options.customTitle
+        ? `${cardIndex}. ${options.customTitle}`
+        : `${cardIndex}. ${branchNameUpper}`;
+      const rateLabel =
+        options.useOfRegionLabel && regName
+          ? `${pct}% of ${regName}`
+          : `${pct}% In ${br.branch_name || br.name}`;
 
       return {
         id: `branch-${br.branch_id || cardIndex}`,
         branchId: br.branch_id ?? br.id,
         branchName: br.branch_name || br.name,
-        title: `${cardIndex}. ${String(br.branch_name || br.name || "").toUpperCase()}`,
+        title: cardTitle,
         totalAdmissions: brCount,
-        rateLabel: `${pct}% In ${br.branch_name || br.name}`,
+        rateLabel,
         color: REGION_PALETTE[paletteIdx % REGION_PALETTE.length],
         users: brUsers,
       };
@@ -3453,7 +3543,175 @@ export default function AdmissionReport({
             .trim() === String(targetId).toLowerCase().trim(),
       );
 
-    // State 3: Branch selected
+    // Restricted Users (!hasAllRegionsPermission): 4-Tier Role Layout
+    if (!hasAllRegionsPermission) {
+      const downlinerRegions = Array.isArray(
+        reportData?.region_branches_usersCounts,
+      )
+        ? reportData.region_branches_usersCounts
+        : [];
+      const allUsersRegions = Array.isArray(globalRegionsData.regions)
+        ? globalRegionsData.regions
+        : [];
+      const effectiveRegionPool =
+        allUsersRegions.length > 0 ? allUsersRegions : downlinerRegions;
+
+      const matchReg = (list) =>
+        (activeRegionId
+          ? list.find(
+              (r) =>
+                String(r.region_id) === String(activeRegionId) ||
+                String(r.id) === String(activeRegionId) ||
+                String(r.region || r.region_name || "")
+                  .toLowerCase()
+                  .trim() === String(activeRegionId).toLowerCase().trim(),
+            )
+          : null) || list[0];
+
+      const regionForAllUsers = matchReg(effectiveRegionPool);
+      const regionForDownliners = matchReg(downlinerRegions);
+      const isSingleUserScope =
+        selectedUserId.length === 0 &&
+        (counselorUsers?.length > 0
+          ? counselorUsers.length
+          : downlineUsers?.length || 0) <= 1;
+
+      const cards = [];
+      let regCardTotal = overallTotal;
+      let regCardUsersCount = 0;
+
+      if (regionForAllUsers) {
+        const regCard = buildRegionCard(
+          regionForAllUsers,
+          1,
+          0,
+          "REGION TOTAL",
+        );
+        const regDisplayUpper = String(
+          regionForAllUsers.region || regionForAllUsers.region_name || "",
+        ).toUpperCase();
+        if (isSingleUserScope) {
+          regCard.title = `1. ${regDisplayUpper} PEER RANKING`;
+        }
+        regCardTotal = regCard.totalAdmissions;
+        regCardUsersCount = regCard.users?.length || 0;
+        cards.push(regCard);
+      }
+
+      const activeFilterIds =
+        selectedUserId.length > 0
+          ? selectedUserId
+          : counselorUsers?.length > 0
+            ? counselorUsers.map((u) => u.user_id)
+            : downlineUsers?.length > 0
+              ? downlineUsers.map((u) => u.user_id)
+              : roleRegionConfig.viewUserId
+                ? [roleRegionConfig.viewUserId]
+                : [];
+      const allowedSet = new Set(
+        activeFilterIds.map((id) => String(id).trim()).filter(Boolean),
+      );
+
+      let rawDownlinerBranches = [];
+      if (isSingleUserScope && regionForAllUsers?.branches) {
+        rawDownlinerBranches = (regionForAllUsers.branches || []).filter((br) =>
+          (br.users || []).some(
+            (u) =>
+              allowedSet.has(String(u.user_id || "").trim()) ||
+              allowedSet.has(String(u.view_user_id || "").trim()),
+          ),
+        );
+      } else if (regionForDownliners?.branches?.length > 0) {
+        rawDownlinerBranches = regionForDownliners.branches;
+      } else if (regionForAllUsers?.branches) {
+        rawDownlinerBranches = (regionForAllUsers.branches || [])
+          .map((br) => {
+            const matchedUsers = (br.users || []).filter(
+              (u) =>
+                allowedSet.has(String(u.user_id || "").trim()) ||
+                allowedSet.has(String(u.view_user_id || "").trim()),
+            );
+            if (matchedUsers.length === 0) return null;
+            const brTotal = matchedUsers.reduce(
+              (sum, u) => sum + (Number(u.customer_count) || 0),
+              0,
+            );
+            return {
+              ...br,
+              total_count: brTotal,
+              users: matchedUsers,
+            };
+          })
+          .filter(Boolean);
+      }
+
+      const matchingBranches = activeBranchId
+        ? rawDownlinerBranches.filter(
+            (b) =>
+              String(b.branch_id || b.id) === String(activeBranchId) ||
+              String(b.branch_name || b.name || "")
+                .toLowerCase()
+                .trim() === String(activeBranchId).toLowerCase().trim(),
+          )
+        : rawDownlinerBranches;
+
+      const regDisplayName =
+        regionForAllUsers?.region ||
+        regionForAllUsers?.region_name ||
+        regionForDownliners?.region ||
+        regionForDownliners?.region_name ||
+        "";
+
+      const isSingleBranchHub =
+        isRegHub(regionForAllUsers || regionForDownliners) &&
+        matchingBranches.length <= 1;
+
+      if (!(isSingleUserScope && isSingleBranchHub)) {
+        const isTeamLeadSingleBranch =
+          !isSingleUserScope && matchingBranches.length === 1;
+
+        matchingBranches.forEach((br, bIdx) => {
+          if (
+            isSingleBranchHub &&
+            (br.users?.length || 0) >= regCardUsersCount &&
+            regCardUsersCount > 0
+          ) {
+            return;
+          }
+
+          const brNameUpper = String(
+            br.branch_name || br.name || "",
+          ).toUpperCase();
+          const showFilteredSuffix = selectedUserId.length > 0;
+          const showMyTeamSuffix =
+            !showFilteredSuffix &&
+            isTeamLeadSingleBranch &&
+            ((br.users?.length || 0) < regCardUsersCount || isSingleBranchHub);
+
+          cards.push(
+            buildBranchCard(
+              br,
+              cards.length + 1,
+              bIdx + 1,
+              regCardTotal > 0 ? regCardTotal : overallTotal,
+              regDisplayName,
+              {
+                customTitle: showFilteredSuffix
+                  ? `${brNameUpper} (FILTERED)`
+                  : showMyTeamSuffix
+                    ? `${brNameUpper} (MY TEAM)`
+                    : null,
+                useOfRegionLabel: true,
+              },
+            ),
+          );
+        });
+      }
+
+      return cards;
+    }
+
+    // State 3: Branch selected (All-Regions Admin)
     if (activeBranchId) {
       let selectedReg = activeRegionId ? findRegion(activeRegionId) : null;
       if (!selectedReg) {
@@ -3536,7 +3794,17 @@ export default function AdmissionReport({
     );
 
     return [overallCard, ...regionCards];
-  }, [globalRegionsData, reportData, selectedRegionId, selectedBranchId]);
+  }, [
+    globalRegionsData,
+    reportData,
+    selectedRegionId,
+    selectedBranchId,
+    hasAllRegionsPermission,
+    counselorUsers,
+    downlineUsers,
+    selectedUserId,
+    roleRegionConfig.viewUserId,
+  ]);
 
   // Shared region / branch selection handler (dropdowns + clicking cards)
   // Passes region & branch to update KPIs/Courses/Sources while regionalCardsData preserves Overall + Selected Region + Branches
@@ -3924,95 +4192,104 @@ export default function AdmissionReport({
       </div>
 
       {/* ====================================================================
-          Filters Row (Date Range, Region, Branch, Counselor)
+          Filters Row (Date Range, Mode, Region, Branch, Counselor)
           ==================================================================== */}
-      <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
-        <Col xs={24} sm={24} md={24} lg={22}>
-          <Row gutter={12} align="middle" wrap={false}>
-            <Col flex="1.5 1 0%">
-              <CommonMuiCustomDatePicker
-                label={"Filter by Joining Date"}
-                width="100%"
-                value={selectedDates}
-                onDateChange={(dates) => {
-                  setSelectedDates(dates);
-                  fetchAdmissionData({
-                    startDate: dates?.[0],
-                    endDate: dates?.[1],
-                  });
-                }}
-              />
-            </Col>
+      {(() => {
+        const canFilterRegion = permissions.includes("Region-Wise Filtering");
+        const canFilterBranch = permissions.includes("Branch-Wise Filtering");
+        const canFilterUser = downlineUsers.length >= 2;
+        return (
+          <Row gutter={[12, 8]} style={{ marginTop: "0px" }}>
+            <Col span={24}>
+              <Row gutter={[12, 8]} align="middle">
+                <Col flex="1 1 240px" style={{ maxWidth: 290 }}>
+                  <CommonMuiCustomDatePicker
+                    label={"Filter by Joining Date"}
+                    width="100%"
+                    value={selectedDates}
+                    onDateChange={(dates) => {
+                      setSelectedDates(dates);
+                      fetchAdmissionData({
+                        startDate: dates?.[0],
+                        endDate: dates?.[1],
+                      });
+                    }}
+                  />
+                </Col>
 
-            <Col flex={downlineUsers.length < 2 ? "1.1 1 0%" : "1 1 0%"}>
-              <CommonSelectField
-                height="33px"
-                label="Select Mode Of Training"
-                labelMarginTop="0px"
-                labelFontSize="10.5px"
-                options={[
-                  { id: "Online", name: " Online" },
-                  { id: "Classroom", name: " Classroom" },
-                ]}
-                width="100%"
-                onChange={(e) => {
-                  setSelectedModeOfTraining(e.target.value);
-                  fetchAdmissionData({
-                    mode_of_training: e.target.value,
-                  });
-                }}
-                value={selectedModeOfTraining}
-              />
-            </Col>
+                <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                  <CommonSelectField
+                    height="33px"
+                    label="Select Mode Of Training"
+                    labelMarginTop="0px"
+                    labelFontSize="10.5px"
+                    options={[
+                      { id: "Online", name: " Online" },
+                      { id: "Classroom", name: " Classroom" },
+                    ]}
+                    width="100%"
+                    onChange={(e) => {
+                      setSelectedModeOfTraining(e.target.value);
+                      fetchAdmissionData({
+                        mode_of_training: e.target.value,
+                      });
+                    }}
+                    value={selectedModeOfTraining}
+                  />
+                </Col>
 
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Region"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={regionOptions}
-                  onChange={(e) => handleRegionFilterChange(e.target.value)}
-                  value={selectedRegionId}
-                  disableClearable={isRegionDisabled ? true : false}
-                  disabled={isRegionDisabled}
-                />
-              )}
-            </Col>
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonSelectField
-                  height="33px"
-                  label="Select Branch"
-                  labelMarginTop="0px"
-                  labelFontSize="11px"
-                  options={filterBranchOptions}
-                  onChange={(e) => handleBranchFilterChange(e.target.value)}
-                  value={selectedBranchId}
-                  disableClearable={false}
-                  disabled={selectedRegionId == 3 ? true : false}
-                />
-              )}
-            </Col>
-            <Col flex="1 1 0%">
-              {downlineUsers.length < 2 ? null : (
-                <CommonMultiSelectField
-                  height="34px"
-                  label="Select User"
-                  labelMarginTop="1px"
-                  labelFontSize="11px"
-                  width="100%"
-                  options={counselorUsers}
-                  onChange={handleSelectUser}
-                  onBlur={handleSelectUserBlur}
-                  value={selectedUserId}
-                />
-              )}
+                {canFilterRegion && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Region"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={regionOptions}
+                      onChange={(e) => handleRegionFilterChange(e.target.value)}
+                      value={selectedRegionId}
+                      disableClearable={isRegionDisabled ? true : false}
+                      disabled={isRegionDisabled}
+                    />
+                  </Col>
+                )}
+
+                {canFilterBranch && (
+                  <Col flex="1 1 150px" style={{ maxWidth: 195 }}>
+                    <CommonSelectField
+                      height="33px"
+                      label="Select Branch"
+                      labelMarginTop="0px"
+                      labelFontSize="11px"
+                      options={filterBranchOptions}
+                      onChange={(e) => handleBranchFilterChange(e.target.value)}
+                      value={selectedBranchId}
+                      disableClearable={false}
+                      disabled={selectedRegionId == 3 ? true : false}
+                    />
+                  </Col>
+                )}
+
+                {canFilterUser && (
+                  <Col flex="1 1 160px" style={{ maxWidth: 205 }}>
+                    <CommonMultiSelectField
+                      height="34px"
+                      label="Select User"
+                      labelMarginTop="1px"
+                      labelFontSize="11px"
+                      width="100%"
+                      options={counselorUsers}
+                      onChange={handleSelectUser}
+                      onBlur={handleSelectUserBlur}
+                      value={selectedUserId}
+                    />
+                  </Col>
+                )}
+              </Row>
             </Col>
           </Row>
-        </Col>
-      </Row>
+        );
+      })()}
 
       <Divider className="customer_statusupdate_divider" />
 
@@ -4159,40 +4436,58 @@ export default function AdmissionReport({
           {/* ====================================================================
               2. Admission Summary & Regional / Branch Distribution
               ==================================================================== */}
-          <div className="presales_section_header" style={{ marginTop: 28 }}>
-            <h2 className="presales_section_title">
-              <TbTargetArrow style={{ color: "#059669" }} size={19} />{" "}
-              {selectedBranchId &&
-              !(
-                selectedRegionId == 3 ||
-                String(selectedRegionId).toLowerCase() === "hub"
-              )
+          {(() => {
+            const isSelectedRegHub =
+              selectedRegionId == 3 ||
+              String(selectedRegionId).toLowerCase() === "hub";
+            const isSingleUserScope =
+              !hasAllRegionsPermission &&
+              selectedUserId.length === 0 &&
+              (counselorUsers?.length > 0
+                ? counselorUsers.length
+                : downlineUsers?.length || 0) <= 1;
+            const sectionTitle = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? "Admission Summary & Peer Standing"
+                : isSelectedRegHub
+                  ? "Admission Summary & Regional Distribution"
+                  : "Branch-Wise Admission Summary"
+              : selectedBranchId && !isSelectedRegHub
                 ? "Admission Summary"
                 : selectedRegionId
-                  ? selectedRegionId == 3 ||
-                    String(selectedRegionId).toLowerCase() === "hub"
+                  ? isSelectedRegHub
                     ? "Admission Summary & Regional Distribution"
                     : "Branch-Wise Admission Summary"
-                  : "Admission Summary & Regional Distribution"}
-            </h2>
-            <span
-              className="presales_section_title_badge"
-              style={{ background: "#ecfdf5", color: "#059669" }}
-            >
-              {selectedBranchId &&
-              !(
-                selectedRegionId == 3 ||
-                String(selectedRegionId).toLowerCase() === "hub"
-              )
+                  : "Admission Summary & Regional Distribution";
+            const badgeText = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? isSelectedRegHub
+                  ? "Region Peer Ranking"
+                  : "Region & Branch Peers"
+                : "Region & Branch Divisions"
+              : selectedBranchId && !isSelectedRegHub
                 ? "Region & Branch Divisions"
                 : selectedRegionId
-                  ? selectedRegionId == 3 ||
-                    String(selectedRegionId).toLowerCase() === "hub"
+                  ? isSelectedRegHub
                     ? "Overall & Regional Divisions"
                     : "Overall & Branch Divisions"
-                  : "Overall & Regional Divisions"}
-            </span>
-          </div>
+                  : "Overall & Regional Divisions";
+
+            return (
+              <div className="presales_section_header" style={{ marginTop: 28 }}>
+                <h2 className="presales_section_title">
+                  <TbTargetArrow style={{ color: "#059669" }} size={19} />{" "}
+                  {sectionTitle}
+                </h2>
+                <span
+                  className="presales_section_title_badge"
+                  style={{ background: "#ecfdf5", color: "#059669" }}
+                >
+                  {badgeText}
+                </span>
+              </div>
+            );
+          })()}
 
           <div className="presales_funnel_container">
             <Row gutter={[16, 16]}>
@@ -4242,7 +4537,8 @@ export default function AdmissionReport({
                               "en-IN",
                             )}
                           </span>
-                          {card.id.startsWith("overall") ? (
+                          {card.id.startsWith("overall") ||
+                          card.rateLabel === "REGION TOTAL" ? (
                             <span
                               style={{
                                 fontSize: "10px",
@@ -4252,7 +4548,9 @@ export default function AdmissionReport({
                                 letterSpacing: "0.3px",
                               }}
                             >
-                              TOTAL
+                              {card.rateLabel === "REGION TOTAL"
+                                ? "REGION TOTAL"
+                                : "TOTAL"}
                             </span>
                           ) : (
                             <span
@@ -4297,15 +4595,37 @@ export default function AdmissionReport({
                               100,
                               Math.round((user.count / maxCount) * 100),
                             );
+                            const highlightUserId = !hasAllRegionsPermission
+                              ? roleRegionConfig.viewUserId
+                              : "";
+                            const isHighlightedUser = Boolean(
+                              highlightUserId &&
+                              (String(user.viewUserId || "").toUpperCase() ===
+                                highlightUserId ||
+                                String(user.id || "").toUpperCase() ===
+                                  highlightUserId ||
+                                String(user.name || "")
+                                  .toUpperCase()
+                                  .startsWith(`${highlightUserId} -`)),
+                            );
 
                             return (
                               <div
+                                key={user.id || idx}
                                 className="presales_funnel_subitem"
                                 style={{
                                   display: "flex",
                                   flexDirection: "column",
                                   gap: 4,
                                   padding: "5px 8px",
+                                  ...(isHighlightedUser
+                                    ? {
+                                        background: "#ecfdf5",
+                                        border: "1px solid #a7f3d0",
+                                        borderRadius: 6,
+                                        marginBottom: 2,
+                                      }
+                                    : {}),
                                 }}
                                 title={`${user.name}: ${user.count} Admissions`}
                               >
@@ -4323,7 +4643,9 @@ export default function AdmissionReport({
                                       style={{
                                         fontSize: "11px",
                                         fontWeight: 700,
-                                        color: "#64748b",
+                                        color: isHighlightedUser
+                                          ? "#059669"
+                                          : "#64748b",
                                         minWidth: 10,
                                         flexShrink: 0,
                                         lineHeight: "14px",
@@ -4331,9 +4653,32 @@ export default function AdmissionReport({
                                     >
                                       {idx + 1}.
                                     </span>
-                                    <span className="presales_subitem_text">
+                                    <span
+                                      className="presales_subitem_text"
+                                      style={
+                                        isHighlightedUser
+                                          ? { fontWeight: 700, color: "#065f46" }
+                                          : undefined
+                                      }
+                                    >
                                       {user.name}
                                     </span>
+                                    {isHighlightedUser && (
+                                      <span
+                                        style={{
+                                          marginLeft: 5,
+                                          padding: "1px 5px",
+                                          fontSize: "9.5px",
+                                          fontWeight: 700,
+                                          borderRadius: 999,
+                                          background: "#d1fae5",
+                                          color: "#065f46",
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        You
+                                      </span>
+                                    )}
                                   </span>
                                   <span className="presales_funnel_subitem_count">
                                     {user.count}

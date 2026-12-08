@@ -82,6 +82,7 @@ function NewReportsSkeleton({ cardCount = 4 }) {
 
 export default function NewReports() {
   const downlineUsers = useSelector((state) => state.downlineusers);
+  const permissions = useSelector((state) => state.userpermissions) || [];
 
   const [activeReport, setActiveReport] = useState(null);
   const [selectedDates, setSelectedDates] = useState([]);
@@ -97,6 +98,7 @@ export default function NewReports() {
     {
       id: "presales",
       title: "Pre-Sales Report",
+      permission: "Pre-Sales Report",
       countKey: "total_leads",
       subtext: "Total Leads",
       icon: <FiUsers />,
@@ -105,6 +107,7 @@ export default function NewReports() {
     {
       id: "admissions",
       title: "Admissions Report",
+      permission: "Admission Report",
       countKey: "admission_total",
       subtext: "Total Joinings",
       icon: <HiOutlineAcademicCap />,
@@ -113,6 +116,7 @@ export default function NewReports() {
     {
       id: "postsales",
       title: "Post-Sales Report",
+      permission: "Post-Sales Report",
       countKey: "postsales_total",
       subtext: "Total Customers",
       icon: <HiOutlineClipboardDocumentCheck />,
@@ -121,6 +125,7 @@ export default function NewReports() {
     {
       id: "accounts",
       title: "Accounts",
+      permission: "Accounts Report",
       countKey: "total_collection",
       subtext: "Total Collections",
       icon: <FaIndianRupeeSign />,
@@ -129,6 +134,7 @@ export default function NewReports() {
     {
       id: "trainer_payments",
       title: "Trainer Payments",
+      permission: "Trainer Payment Report",
       countKey: "total_trainerPayment_count",
       subtext: "Disbursements & Liabilities",
       icon: <FaMoneyBillWave />,
@@ -137,12 +143,17 @@ export default function NewReports() {
     {
       id: "server",
       title: "Server Report",
+      permission: "Server Report",
       countKey: "server_total",
       subtext: "Manage server resources",
       icon: <HiOutlineServerStack />,
       theme: "server",
     },
   ];
+
+  const visibleReportCards = reportCards.filter((card) =>
+    permissions.includes(card.permission),
+  );
 
   useEffect(() => {
     if (downlineUsers.length >= 1) {
@@ -269,6 +280,9 @@ export default function NewReports() {
   };
 
   const handleCardClick = (card) => {
+    if (!permissions.includes(card.permission)) {
+      return;
+    }
     if (card.id === "presales") {
       setActiveReport("presales");
     } else if (card.id === "admissions") {
@@ -298,7 +312,7 @@ export default function NewReports() {
   };
 
   // If user selected the Pre-Sales report, render the dedicated PreSalesReports component
-  if (activeReport === "presales") {
+  if (activeReport === "presales" && permissions.includes("Pre-Sales Report")) {
     return (
       <PreSalesReports
         onBack={() => setActiveReport(null)}
@@ -309,7 +323,10 @@ export default function NewReports() {
   }
 
   // If user selected the Admissions report, render the dedicated AdmissionReport component
-  if (activeReport === "admissions") {
+  if (
+    activeReport === "admissions" &&
+    permissions.includes("Admission Report")
+  ) {
     return (
       <AdmissionReport
         onBack={() => setActiveReport(null)}
@@ -320,7 +337,10 @@ export default function NewReports() {
   }
 
   // If user selected the Post-Sales report, render the dedicated PostSalesReport component
-  if (activeReport === "postsales") {
+  if (
+    activeReport === "postsales" &&
+    permissions.includes("Post-Sales Report")
+  ) {
     return (
       <PostSalesReport
         onBack={() => setActiveReport(null)}
@@ -331,7 +351,7 @@ export default function NewReports() {
   }
 
   // If user selected the Accounts report, render the dedicated AccountsReport component
-  if (activeReport === "accounts") {
+  if (activeReport === "accounts" && permissions.includes("Accounts Report")) {
     return (
       <AccountsReport
         onBack={() => setActiveReport(null)}
@@ -342,7 +362,10 @@ export default function NewReports() {
   }
 
   // If user selected the Trainer Payments report, render TrainerPaymentReport
-  if (activeReport === "trainer_payments") {
+  if (
+    activeReport === "trainer_payments" &&
+    permissions.includes("Trainer Payment Report")
+  ) {
     return (
       <TrainerPaymentReport
         onBack={() => setActiveReport(null)}
@@ -353,7 +376,7 @@ export default function NewReports() {
   }
 
   // If user selected the Server report, render ServerReport
-  if (activeReport === "server") {
+  if (activeReport === "server" && permissions.includes("Server Report")) {
     return (
       <ServerReport
         onBack={() => setActiveReport(null)}
@@ -427,10 +450,26 @@ export default function NewReports() {
 
       {/* Report Cards Grid (Compact Horizontal Angle + Subtext + View Report Button) */}
       {isLoading ? (
-        <NewReportsSkeleton cardCount={reportCards.length} />
+        <NewReportsSkeleton
+          cardCount={Math.max(visibleReportCards.length, 1)}
+        />
+      ) : visibleReportCards.length === 0 ? (
+        <div
+          style={{
+            padding: "48px 16px",
+            textAlign: "center",
+            color: "#64748b",
+            fontSize: "14px",
+            background: "#fff",
+            borderRadius: "12px",
+            border: "1px dashed #e2e8f0",
+          }}
+        >
+          No report cards are enabled for your role permissions.
+        </div>
       ) : (
         <Row gutter={[16, 16]}>
-          {reportCards.map((card) => {
+          {visibleReportCards.map((card) => {
             const rawCount = summaryCounts?.[card.countKey] ?? "-";
             const displayCount = formatIndianNumber(rawCount);
 

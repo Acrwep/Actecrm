@@ -497,20 +497,13 @@ export default function Settings() {
       );
       const reportsCustomOrder = [
         "Reports Page",
-        "Scorecard Report",
-        "Userwise Performance Report",
-        "Userwise Leadsource Analysis Report",
-        "Userwise Transaction Analysis Report",
-        "Regionwise Performance Report",
-        "Branchwise Performance Report",
-        "Top Performance Channel Report",
-        "Post Sale Performance Report",
-        "Payment Report",
-        "Transaction Report",
-        "Customer Fees History Report",
+        "View Reports Across All Regions",
+        "Pre-Sales Report",
+        "Post-Sales Report",
+        "Admission Report",
+        "Accounts Report",
+        "Trainer Payment Report",
         "Server Report",
-        "Tickets Report",
-        "New Reports Page",
       ];
 
       const reportsSortedArray = reportsModule.sort(

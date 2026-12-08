@@ -296,7 +296,7 @@ export default function Pages() {
             <Route element={<TrainerPayment />} path="/trainer-payment" />
             <Route element={<Server />} path="/server" />
             <Route element={<Settings />} path="/settings" />
-            <Route element={<Reports />} path="/reports" />
+            <Route element={<NewReports />} path="/reports" />
             <Route
               element={<TrainerRegistration />}
               path="/trainer-registration"
