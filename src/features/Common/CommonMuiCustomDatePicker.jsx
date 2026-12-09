@@ -21,8 +21,9 @@ const PRESET_OPTIONS = [
   { value: "last7days", label: "Last 7 Days" },
   { value: "last15days", label: "Last 15 Days" },
   { value: "thisMonth", label: "This Month" },
-  { value: "last2Months", label: "Last 2 Months" },
-  { value: "last3Months", label: "Last 3 Months" },
+  { value: "last30days", label: "Last 30 Days" },
+  { value: "last60days", label: "Last 60 Days" },
+  { value: "last90days", label: "Last 90 Days" },
   { value: "thisYear", label: "This Year" },
   { value: "custom", label: "Custom Range" },
 ];
@@ -67,8 +68,6 @@ export default function CommonMuiCustomDatePicker({
 
       if (startDay && endDay) {
         const thisMonthRange = getCompanyMonthsRange(today, 1);
-        const last2MonthsRange = getCompanyMonthsRange(today, 2);
-        const last3MonthsRange = getCompanyMonthsRange(today, 3);
 
         if (startDay.isSame(today, "day") && endDay.isSame(today, "day")) {
           setOption("today");
@@ -83,16 +82,6 @@ export default function CommonMuiCustomDatePicker({
         ) {
           setOption("thisMonth");
         } else if (
-          startDay.isSame(last2MonthsRange.start, "day") &&
-          endDay.isSame(last2MonthsRange.end, "day")
-        ) {
-          setOption("last2Months");
-        } else if (
-          startDay.isSame(last3MonthsRange.start, "day") &&
-          endDay.isSame(last3MonthsRange.end, "day")
-        ) {
-          setOption("last3Months");
-        } else if (
           startDay.isSame(today.subtract(6, "day"), "day") &&
           endDay.isSame(today, "day")
         ) {
@@ -102,6 +91,21 @@ export default function CommonMuiCustomDatePicker({
           endDay.isSame(today, "day")
         ) {
           setOption("last15days");
+        } else if (
+          startDay.isSame(today.subtract(29, "day"), "day") &&
+          endDay.isSame(today, "day")
+        ) {
+          setOption("last30days");
+        } else if (
+          startDay.isSame(today.subtract(59, "day"), "day") &&
+          endDay.isSame(today, "day")
+        ) {
+          setOption("last60days");
+        } else if (
+          startDay.isSame(today.subtract(89, "day"), "day") &&
+          endDay.isSame(today, "day")
+        ) {
+          setOption("last90days");
         } else if (
           startDay.isSame(
             today.subtract(1, "year").month(11).date(26),
@@ -163,18 +167,18 @@ export default function CommonMuiCustomDatePicker({
         newEnd = range.end;
         break;
       }
-      case "last2Months": {
-        const range = getCompanyMonthsRange(today, 2);
-        newStart = range.start;
-        newEnd = range.end;
+      case "last30days":
+        newStart = today.subtract(29, "day");
+        newEnd = today;
         break;
-      }
-      case "last3Months": {
-        const range = getCompanyMonthsRange(today, 3);
-        newStart = range.start;
-        newEnd = range.end;
+      case "last60days":
+        newStart = today.subtract(59, "day");
+        newEnd = today;
         break;
-      }
+      case "last90days":
+        newStart = today.subtract(89, "day");
+        newEnd = today;
+        break;
       case "last7days":
         newStart = today.subtract(6, "day");
         newEnd = today;

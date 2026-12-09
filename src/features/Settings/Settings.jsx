@@ -504,6 +504,7 @@ export default function Settings() {
         "Accounts Report",
         "Trainer Payment Report",
         "Server Report",
+        "Tickets Report",
       ];
 
       const reportsSortedArray = reportsModule.sort(

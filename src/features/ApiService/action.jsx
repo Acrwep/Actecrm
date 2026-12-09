@@ -2747,3 +2747,24 @@ export const getServerDetailsReportsCounts = async (payload) => {
     throw error;
   }
 };
+
+export const getTicketsReportsCounts = async (payload) => {
+  try {
+    const response = await api.post(`/api/getTicketsReportsCounts`, payload);
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const getTicketsDetailsReportsCounts = async (payload) => {
+  try {
+    const response = await api.post(
+      `/api/getTicketsDetailsReportsCounts`,
+      payload,
+    );
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};

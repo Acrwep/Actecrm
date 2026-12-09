@@ -682,40 +682,29 @@ function AccountsRegionalSectionSkeleton({
 function AccountsReportSkeleton() {
   const SKELETON_SECTIONS = [
     {
-      title: "Sale Volume Summary & Regional Distribution",
-      icon: <FiTrendingUp style={{ color: "#4f46e5" }} size={19} />,
-      badgeBg: "#f5f3ff",
-      badgeColor: "#4f46e5",
+      title: "Total Collection Summary & Regional Distribution",
+      icon: <TbTargetArrow style={{ color: "#059669" }} size={19} />,
+      badgeBg: "#ecfdf5",
+      badgeColor: "#059669",
     },
     {
-      title: "Collection Summary & Regional Distribution",
-      icon: <FaRupeeSign style={{ color: "#c026d3" }} size={18} />,
-      badgeBg: "#fdf4ff",
-      badgeColor: "#c026d3",
+      title: "New Payment Collection Summary & Regional Distribution",
+      icon: <LuIndianRupee style={{ color: "#0284c7" }} size={18} />,
+      badgeBg: "#f0f9ff",
+      badgeColor: "#0284c7",
     },
     {
-      title: "Pending Payment Summary & Regional Distribution",
-      icon: <FiClock style={{ color: "#dc2626" }} size={19} />,
-      badgeBg: "#fef2f2",
-      badgeColor: "#dc2626",
+      title: "Re-Payment Collection Summary & Regional Distribution",
+      icon: <LuRefreshCw style={{ color: "#ea580c" }} size={18} />,
+      badgeBg: "#fff7ed",
+      badgeColor: "#ea580c",
     },
   ];
 
   return (
     <div className="presales_skeleton_wrapper">
-      {SKELETON_SECTIONS.map((sec, idx) => (
-        <AccountsRegionalSectionSkeleton
-          key={idx}
-          title={sec.title}
-          icon={sec.icon}
-          badgeBg={sec.badgeBg}
-          badgeColor={sec.badgeColor}
-          marginTop={idx === 0 ? 20 : 28}
-        />
-      ))}
-
-      {/* Section 7 Skeleton: Payment Verification & Audit Status (3 Cards) */}
-      <div className="presales_section_header" style={{ marginTop: 28 }}>
+      {/* Section 1 Skeleton: Payment Verification & Audit Status (3 Cards) */}
+      <div className="presales_section_header" style={{ marginTop: 20 }}>
         <h2 className="presales_section_title">
           <HiOutlineShieldCheck style={{ color: "#7c3aed" }} size={19} />{" "}
           Payment Verification & Audit Status
@@ -769,6 +758,17 @@ function AccountsReportSkeleton() {
           </Col>
         ))}
       </Row>
+
+      {SKELETON_SECTIONS.map((sec, idx) => (
+        <AccountsRegionalSectionSkeleton
+          key={idx}
+          title={sec.title}
+          icon={sec.icon}
+          badgeBg={sec.badgeBg}
+          badgeColor={sec.badgeColor}
+          marginTop={28}
+        />
+      ))}
 
       {/* Section 8 Skeleton: Payment Mode & Bank Breakdown (2 Panels) */}
       <div className="presales_section_header" style={{ marginTop: 28 }}>
@@ -1515,11 +1515,14 @@ function AccountsPdfExportTemplate({
   );
 
   // Build division-level consolidated cross-metric overview from sectionsData
+  const findSecById = (id) =>
+    sectionsData.find((s) => s.id === id || s.metricKey === id);
   const divisionOverviewRows = [];
-  const baseCards = sectionsData[0]?.cards || [];
+  const baseCards =
+    findSecById("sale_volume")?.cards || sectionsData[0]?.cards || [];
   baseCards.forEach((baseCard, cIdx) => {
-    const getMetricVal = (secIdx) => {
-      const targetCards = sectionsData[secIdx]?.cards || [];
+    const getMetricVal = (secId) => {
+      const targetCards = findSecById(secId)?.cards || [];
       const found =
         targetCards.find((c) => c.id === baseCard.id) || targetCards[cIdx];
       return Math.round(Number(found?.totalAmount || 0));
@@ -1532,12 +1535,12 @@ function AccountsPdfExportTemplate({
         (baseCard.id?.startsWith("region-") &&
           baseCards.some((c) => c.id?.startsWith("branch-"))),
       customers: baseCard.customerCount || 0,
-      sale_volume: getMetricVal(0),
-      collection: getMetricVal(1),
-      pending_payment: getMetricVal(2),
-      new_payment: getMetricVal(3),
-      re_payment: getMetricVal(4),
-      total_collection: getMetricVal(5),
+      total_collection: getMetricVal("total_collection"),
+      new_payment: getMetricVal("new_payment"),
+      re_payment: getMetricVal("re_payment"),
+      sale_volume: getMetricVal("sale_volume"),
+      collection: getMetricVal("collection"),
+      pending_payment: getMetricVal("pending_payment"),
     });
   });
 
@@ -1740,40 +1743,40 @@ function AccountsPdfExportTemplate({
         >
           {[
             {
-              label: "SALE VOLUME",
-              val: formatPdfINR(sectionsData[0]?.totalAmount),
-              color: "#4f46e5",
-              bg: "#f5f3ff",
-            },
-            {
-              label: "COLLECTION",
-              val: formatPdfINR(sectionsData[1]?.totalAmount),
-              color: "#c026d3",
-              bg: "#fdf4ff",
-            },
-            {
-              label: "PENDING PAYMENT",
-              val: formatPdfINR(sectionsData[2]?.totalAmount),
-              color: "#dc2626",
-              bg: "#fef2f2",
+              label: "TOTAL COLLECTION",
+              val: formatPdfINR(findSecById("total_collection")?.totalAmount),
+              color: "#059669",
+              bg: "#ecfdf5",
             },
             {
               label: "NEW PAYMENT",
-              val: formatPdfINR(sectionsData[3]?.totalAmount),
+              val: formatPdfINR(findSecById("new_payment")?.totalAmount),
               color: "#0284c7",
               bg: "#e0f2fe",
             },
             {
               label: "RE-PAYMENT",
-              val: formatPdfINR(sectionsData[4]?.totalAmount),
+              val: formatPdfINR(findSecById("re_payment")?.totalAmount),
               color: "#ea580c",
               bg: "#fff7ed",
             },
             {
-              label: "TOTAL COLLECTION",
-              val: formatPdfINR(sectionsData[5]?.totalAmount),
-              color: "#059669",
-              bg: "#ecfdf5",
+              label: "SALE VOLUME",
+              val: formatPdfINR(findSecById("sale_volume")?.totalAmount),
+              color: "#4f46e5",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "COLLECTION",
+              val: formatPdfINR(findSecById("collection")?.totalAmount),
+              color: "#c026d3",
+              bg: "#fdf4ff",
+            },
+            {
+              label: "PENDING PAYMENT",
+              val: formatPdfINR(findSecById("pending_payment")?.totalAmount),
+              color: "#dc2626",
+              bg: "#fef2f2",
             },
           ].map((k) => (
             <div
@@ -1954,24 +1957,9 @@ function AccountsPdfExportTemplate({
                 {isBranchMode ? "Region / Branch" : "Region Name"}
               </th>
               <th
-                style={{ padding: "6px 6px", textAlign: "center", width: "7%" }}
-              >
-                Adm.
-              </th>
-              <th
                 style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
               >
-                Sale Vol.
-              </th>
-              <th
-                style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
-              >
-                Collection
-              </th>
-              <th
-                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
-              >
-                Pending
+                Total Coll.
               </th>
               <th
                 style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
@@ -1986,7 +1974,22 @@ function AccountsPdfExportTemplate({
               <th
                 style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
               >
-                Total Coll.
+                Sale Vol.
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "center", width: "7%" }}
+              >
+                Adm.
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "13%" }}
+              >
+                Collection
+              </th>
+              <th
+                style={{ padding: "6px 6px", textAlign: "right", width: "12%" }}
+              >
+                Pending
               </th>
             </tr>
           </thead>
@@ -2016,8 +2019,21 @@ function AccountsPdfExportTemplate({
                 >
                   {row.title}
                 </td>
-                <td style={{ padding: "5px 6px", textAlign: "center" }}>
-                  {formatPdfCount(row.customers)}
+                <td
+                  style={{
+                    padding: "5px 6px",
+                    textAlign: "right",
+                    color: "#059669",
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatPdfINR(row.total_collection)}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "right" }}>
+                  {formatPdfINR(row.new_payment)}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "right" }}>
+                  {formatPdfINR(row.re_payment)}
                 </td>
                 <td
                   style={{
@@ -2028,6 +2044,9 @@ function AccountsPdfExportTemplate({
                   }}
                 >
                   {formatPdfINR(row.sale_volume)}
+                </td>
+                <td style={{ padding: "5px 6px", textAlign: "center" }}>
+                  {formatPdfCount(row.customers)}
                 </td>
                 <td
                   style={{
@@ -2047,22 +2066,6 @@ function AccountsPdfExportTemplate({
                 >
                   {formatPdfINR(row.pending_payment)}
                 </td>
-                <td style={{ padding: "5px 6px", textAlign: "right" }}>
-                  {formatPdfINR(row.new_payment)}
-                </td>
-                <td style={{ padding: "5px 6px", textAlign: "right" }}>
-                  {formatPdfINR(row.re_payment)}
-                </td>
-                <td
-                  style={{
-                    padding: "5px 6px",
-                    textAlign: "right",
-                    color: "#059669",
-                    fontWeight: 700,
-                  }}
-                >
-                  {formatPdfINR(row.total_collection)}
-                </td>
               </tr>
             ))}
           </tbody>
@@ -2072,7 +2075,257 @@ function AccountsPdfExportTemplate({
   );
 
   // ---------------------------------------------------------------------------
-  // SECTIONS 1–6: Each Report Section on Separate PDF Page(s)
+  // SECTION 1: Payment Verification & Audit Status (Dedicated Separate Page)
+  // ---------------------------------------------------------------------------
+  const activeVerificationSource = verificationReportData || reportData;
+  const verifiedAmt = Math.round(
+    Number(activeVerificationSource.verified || 0),
+  );
+  const needVerifyAmt = Math.round(
+    Number(activeVerificationSource.need_to_verify || 0),
+  );
+  const rejectedAmt = Math.round(
+    Number(activeVerificationSource.rejected || 0),
+  );
+  const totalVerificationPool = verifiedAmt + needVerifyAmt + rejectedAmt;
+  const totalVerificationDailyAvg =
+    Math.round(Number(accountsAnalytics.verifiedDailyAvg || 0)) +
+    Math.round(Number(accountsAnalytics.needToVerifyDailyAvg || 0)) +
+    Math.round(Number(accountsAnalytics.rejectedDailyAvg || 0));
+
+  const verificationRows = [
+    {
+      key: "verified",
+      category: "Verified Payments",
+      amount: verifiedAmt,
+      pct: `${accountsAnalytics.verifiedPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.verifiedDailyAvg || 0,
+      status: "Approved & Reconciled",
+      color: "#059669",
+    },
+    {
+      key: "need_to_verify",
+      category: "Need to Verify",
+      amount: needVerifyAmt,
+      pct: `${accountsAnalytics.needToVerifyPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.needToVerifyDailyAvg || 0,
+      status: "Awaiting Review",
+      color: "#7c3aed",
+    },
+    {
+      key: "rejected",
+      category: "Rejected Payments",
+      amount: rejectedAmt,
+      pct: `${accountsAnalytics.rejectedPercent || "0.0"}%`,
+      dailyAvg: accountsAnalytics.rejectedDailyAvg || 0,
+      status: "Declined / Action Required",
+      color: "#dc2626",
+    },
+  ];
+
+  pagesList.push(
+    <div
+      key="pdf-verification"
+      className="accounts_pdf_page"
+      style={PAGE_STYLE}
+    >
+      <div>
+        {renderPageHeader(
+          "1. PAYMENT VERIFICATION & AUDIT STATUS",
+          "Verified, Need to Verify & Rejected Collections Reconciliation",
+          "#4f46e5",
+        )}
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 8,
+            marginBottom: 16,
+          }}
+        >
+          {[
+            {
+              label: "VERIFIED PAYMENTS",
+              val: formatPdfINR(verifiedAmt),
+              sub: `${accountsAnalytics.verifiedPercent || "0.0"}% Verified`,
+              color: "#059669",
+              bg: "#ecfdf5",
+            },
+            {
+              label: "NEED TO VERIFY",
+              val: formatPdfINR(needVerifyAmt),
+              sub: `${accountsAnalytics.needToVerifyPercent || "0.0"}% Awaiting Review`,
+              color: "#7c3aed",
+              bg: "#f5f3ff",
+            },
+            {
+              label: "REJECTED PAYMENTS",
+              val: formatPdfINR(rejectedAmt),
+              sub: `${accountsAnalytics.rejectedPercent || "0.0"}% Declined`,
+              color: "#dc2626",
+              bg: "#fef2f2",
+            },
+          ].map((k) => (
+            <div
+              key={k.label}
+              style={{
+                background: k.bg,
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div style={{ fontSize: 8.5, fontWeight: 700, color: "#475569" }}>
+                {k.label}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: k.color,
+                  marginTop: 2,
+                }}
+              >
+                {k.val}
+              </div>
+              <div style={{ fontSize: 8.5, color: "#64748b", marginTop: 2 }}>
+                {k.sub}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 9.5,
+            tableLayout: "fixed",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
+              <th
+                style={{ padding: "7px 8px", textAlign: "left", width: "26%" }}
+              >
+                Verification Category
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
+              >
+                Total Amount
+              </th>
+              <th
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "center",
+                  width: "14%",
+                }}
+              >
+                Pool Share
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
+              >
+                Daily Avg / Day
+              </th>
+              <th
+                style={{ padding: "7px 8px", textAlign: "left", width: "24%" }}
+              >
+                Audit Status
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {verificationRows.map((row, idx) => (
+              <tr
+                key={row.key}
+                style={{
+                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <td style={{ padding: "7px 8px", fontWeight: 700 }}>
+                  {row.category}
+                </td>
+                <td
+                  style={{
+                    padding: "7px 8px",
+                    textAlign: "right",
+                    color: row.color,
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatPdfINR(row.amount)}
+                </td>
+                <td
+                  style={{
+                    padding: "7px 8px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: "#475569",
+                  }}
+                >
+                  {row.pct}
+                </td>
+                <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                  {formatPdfINR(row.dailyAvg)}
+                </td>
+                <td style={{ padding: "7px 8px", color: "#475569" }}>
+                  {row.status}
+                </td>
+              </tr>
+            ))}
+            <tr
+              style={{
+                background: "#f5f3ff",
+                borderTop: "2px solid #4f46e5",
+                fontWeight: 800,
+              }}
+            >
+              <td style={{ padding: "7px 8px", color: "#1e1b4b" }}>
+                TOTAL VERIFICATION POOL
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "right",
+                  color: "#4f46e5",
+                }}
+              >
+                {formatPdfINR(totalVerificationPool)}
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "center",
+                  color: "#1e1b4b",
+                }}
+              >
+                100.0%
+              </td>
+              <td
+                style={{
+                  padding: "7px 8px",
+                  textAlign: "right",
+                  color: "#1e1b4b",
+                }}
+              >
+                {formatPdfINR(totalVerificationDailyAvg)}
+              </td>
+              <td style={{ padding: "7px 8px", color: "#475569" }}>
+                Verified + Pending Review + Rejected
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>,
+  );
+
+  // ---------------------------------------------------------------------------
+  // SECTIONS 2–7: Each Report Section on Separate PDF Page(s)
   // Separate Table per Region (or per Branch when Region is filtered) + Grand Total
   // ---------------------------------------------------------------------------
   sectionsData.forEach((sec, secIdx) => {
@@ -2198,7 +2451,7 @@ function AccountsPdfExportTemplate({
         >
           <div>
             {renderPageHeader(
-              `${secIdx + 1}. ${sec.sectionTitle.toUpperCase()}${pageSuffix}`,
+              `${secIdx + 2}. ${sec.sectionTitle.toUpperCase()}${pageSuffix}`,
               secPageIdx === 0
                 ? `${branchCards.length > 0 ? "Branch" : "Region"} Totals & User-Level ${sec.title} Breakdown`
                 : `${sec.sectionTitle} — Continued`,
@@ -2671,257 +2924,7 @@ function AccountsPdfExportTemplate({
   });
 
   // ---------------------------------------------------------------------------
-  // SECTION 7: Payment Verification & Audit Status (Dedicated Separate Page)
-  // ---------------------------------------------------------------------------
-  const activeVerificationSource = verificationReportData || reportData;
-  const verifiedAmt = Math.round(
-    Number(activeVerificationSource.verified || 0),
-  );
-  const needVerifyAmt = Math.round(
-    Number(activeVerificationSource.need_to_verify || 0),
-  );
-  const rejectedAmt = Math.round(
-    Number(activeVerificationSource.rejected || 0),
-  );
-  const totalVerificationPool = verifiedAmt + needVerifyAmt + rejectedAmt;
-  const totalVerificationDailyAvg =
-    Math.round(Number(accountsAnalytics.verifiedDailyAvg || 0)) +
-    Math.round(Number(accountsAnalytics.needToVerifyDailyAvg || 0)) +
-    Math.round(Number(accountsAnalytics.rejectedDailyAvg || 0));
-
-  const verificationRows = [
-    {
-      key: "verified",
-      category: "Verified Payments",
-      amount: verifiedAmt,
-      pct: `${accountsAnalytics.verifiedPercent || "0.0"}%`,
-      dailyAvg: accountsAnalytics.verifiedDailyAvg || 0,
-      status: "Approved & Reconciled",
-      color: "#059669",
-    },
-    {
-      key: "need_to_verify",
-      category: "Need to Verify",
-      amount: needVerifyAmt,
-      pct: `${accountsAnalytics.needToVerifyPercent || "0.0"}%`,
-      dailyAvg: accountsAnalytics.needToVerifyDailyAvg || 0,
-      status: "Awaiting Review",
-      color: "#7c3aed",
-    },
-    {
-      key: "rejected",
-      category: "Rejected Payments",
-      amount: rejectedAmt,
-      pct: `${accountsAnalytics.rejectedPercent || "0.0"}%`,
-      dailyAvg: accountsAnalytics.rejectedDailyAvg || 0,
-      status: "Declined / Action Required",
-      color: "#dc2626",
-    },
-  ];
-
-  pagesList.push(
-    <div
-      key="pdf-verification"
-      className="accounts_pdf_page"
-      style={PAGE_STYLE}
-    >
-      <div>
-        {renderPageHeader(
-          "7. PAYMENT VERIFICATION & AUDIT STATUS",
-          "Verified, Need to Verify & Rejected Collections Reconciliation",
-          "#4f46e5",
-        )}
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: 8,
-            marginBottom: 16,
-          }}
-        >
-          {[
-            {
-              label: "VERIFIED PAYMENTS",
-              val: formatPdfINR(verifiedAmt),
-              sub: `${accountsAnalytics.verifiedPercent || "0.0"}% Verified`,
-              color: "#059669",
-              bg: "#ecfdf5",
-            },
-            {
-              label: "NEED TO VERIFY",
-              val: formatPdfINR(needVerifyAmt),
-              sub: `${accountsAnalytics.needToVerifyPercent || "0.0"}% Awaiting Review`,
-              color: "#7c3aed",
-              bg: "#f5f3ff",
-            },
-            {
-              label: "REJECTED PAYMENTS",
-              val: formatPdfINR(rejectedAmt),
-              sub: `${accountsAnalytics.rejectedPercent || "0.0"}% Declined`,
-              color: "#dc2626",
-              bg: "#fef2f2",
-            },
-          ].map((k) => (
-            <div
-              key={k.label}
-              style={{
-                background: k.bg,
-                padding: "8px 10px",
-                borderRadius: 6,
-                border: "1px solid #e2e8f0",
-              }}
-            >
-              <div style={{ fontSize: 8.5, fontWeight: 700, color: "#475569" }}>
-                {k.label}
-              </div>
-              <div
-                style={{
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: k.color,
-                  marginTop: 2,
-                }}
-              >
-                {k.val}
-              </div>
-              <div style={{ fontSize: 8.5, color: "#64748b", marginTop: 2 }}>
-                {k.sub}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: 9.5,
-            tableLayout: "fixed",
-          }}
-        >
-          <thead>
-            <tr style={{ background: "#1e1b4b", color: "#ffffff" }}>
-              <th
-                style={{ padding: "7px 8px", textAlign: "left", width: "26%" }}
-              >
-                Verification Category
-              </th>
-              <th
-                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
-              >
-                Total Amount
-              </th>
-              <th
-                style={{
-                  padding: "7px 8px",
-                  textAlign: "center",
-                  width: "14%",
-                }}
-              >
-                Pool Share
-              </th>
-              <th
-                style={{ padding: "7px 8px", textAlign: "right", width: "18%" }}
-              >
-                Daily Avg / Day
-              </th>
-              <th
-                style={{ padding: "7px 8px", textAlign: "left", width: "24%" }}
-              >
-                Audit Status
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {verificationRows.map((row, idx) => (
-              <tr
-                key={row.key}
-                style={{
-                  background: idx % 2 === 0 ? "#ffffff" : "#f8fafc",
-                  borderBottom: "1px solid #e2e8f0",
-                }}
-              >
-                <td style={{ padding: "7px 8px", fontWeight: 700 }}>
-                  {row.category}
-                </td>
-                <td
-                  style={{
-                    padding: "7px 8px",
-                    textAlign: "right",
-                    color: row.color,
-                    fontWeight: 700,
-                  }}
-                >
-                  {formatPdfINR(row.amount)}
-                </td>
-                <td
-                  style={{
-                    padding: "7px 8px",
-                    textAlign: "center",
-                    fontWeight: 600,
-                    color: "#475569",
-                  }}
-                >
-                  {row.pct}
-                </td>
-                <td style={{ padding: "7px 8px", textAlign: "right" }}>
-                  {formatPdfINR(row.dailyAvg)}
-                </td>
-                <td style={{ padding: "7px 8px", color: "#475569" }}>
-                  {row.status}
-                </td>
-              </tr>
-            ))}
-            <tr
-              style={{
-                background: "#f5f3ff",
-                borderTop: "2px solid #4f46e5",
-                fontWeight: 800,
-              }}
-            >
-              <td style={{ padding: "7px 8px", color: "#1e1b4b" }}>
-                TOTAL VERIFICATION POOL
-              </td>
-              <td
-                style={{
-                  padding: "7px 8px",
-                  textAlign: "right",
-                  color: "#4f46e5",
-                }}
-              >
-                {formatPdfINR(totalVerificationPool)}
-              </td>
-              <td
-                style={{
-                  padding: "7px 8px",
-                  textAlign: "center",
-                  color: "#1e1b4b",
-                }}
-              >
-                100.0%
-              </td>
-              <td
-                style={{
-                  padding: "7px 8px",
-                  textAlign: "right",
-                  color: "#1e1b4b",
-                }}
-              >
-                {formatPdfINR(totalVerificationDailyAvg)}
-              </td>
-              <td style={{ padding: "7px 8px", color: "#475569" }}>
-                Verified + Pending Review + Rejected
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>,
-  );
-
-  // ---------------------------------------------------------------------------
-  // SECTION 8: Master User Performance Ledger (38 rows/page -> fills A4 page cleanly)
+  // SECTION: Master User Performance Ledger (38 rows/page -> fills A4 page cleanly)
   // ---------------------------------------------------------------------------
   const MASTER_USERS_PER_PAGE = 38;
   const masterPageChunks = [];
@@ -2999,6 +3002,33 @@ function AccountsPdfExportTemplate({
                     width: "10%",
                   }}
                 >
+                  Total Coll.
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "9%",
+                  }}
+                >
+                  New Pay
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "9%",
+                  }}
+                >
+                  Re-Pay
+                </th>
+                <th
+                  style={{
+                    padding: "6px 5px",
+                    textAlign: "right",
+                    width: "10%",
+                  }}
+                >
                   Sale Vol.
                 </th>
                 <th
@@ -3027,33 +3057,6 @@ function AccountsPdfExportTemplate({
                   }}
                 >
                   Pending
-                </th>
-                <th
-                  style={{
-                    padding: "6px 5px",
-                    textAlign: "right",
-                    width: "9%",
-                  }}
-                >
-                  New Pay
-                </th>
-                <th
-                  style={{
-                    padding: "6px 5px",
-                    textAlign: "right",
-                    width: "9%",
-                  }}
-                >
-                  Re-Pay
-                </th>
-                <th
-                  style={{
-                    padding: "6px 5px",
-                    textAlign: "right",
-                    width: "10%",
-                  }}
-                >
-                  Total Coll.
                 </th>
               </tr>
             </thead>
@@ -3115,6 +3118,22 @@ function AccountsPdfExportTemplate({
                       style={{
                         padding: "4px 5px",
                         textAlign: "right",
+                        color: "#059669",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {formatPdfINR(u.total_collection)}
+                    </td>
+                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
+                      {formatPdfINR(u.new_payment)}
+                    </td>
+                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
+                      {formatPdfINR(u.re_payment)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "4px 5px",
+                        textAlign: "right",
                         color: "#4f46e5",
                         fontWeight: 700,
                       }}
@@ -3149,22 +3168,6 @@ function AccountsPdfExportTemplate({
                     >
                       {formatPdfINR(u.pending_payment)}
                     </td>
-                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
-                      {formatPdfINR(u.new_payment)}
-                    </td>
-                    <td style={{ padding: "4px 5px", textAlign: "right" }}>
-                      {formatPdfINR(u.re_payment)}
-                    </td>
-                    <td
-                      style={{
-                        padding: "4px 5px",
-                        textAlign: "right",
-                        color: "#059669",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {formatPdfINR(u.total_collection)}
-                    </td>
                   </tr>
                 ))
               )}
@@ -3185,6 +3188,21 @@ function AccountsPdfExportTemplate({
                     }}
                   >
                     GRAND TOTAL ({masterUsersList.length} Users)
+                  </td>
+                  <td
+                    style={{
+                      padding: "5.5px 5px",
+                      textAlign: "right",
+                      color: "#059669",
+                    }}
+                  >
+                    {formatPdfINR(totalCollectionSum)}
+                  </td>
+                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
+                    {formatPdfINR(totalNewPayment)}
+                  </td>
+                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
+                    {formatPdfINR(totalRePayment)}
                   </td>
                   <td
                     style={{
@@ -3222,21 +3240,6 @@ function AccountsPdfExportTemplate({
                   >
                     {formatPdfINR(totalPending)}
                   </td>
-                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
-                    {formatPdfINR(totalNewPayment)}
-                  </td>
-                  <td style={{ padding: "5.5px 5px", textAlign: "right" }}>
-                    {formatPdfINR(totalRePayment)}
-                  </td>
-                  <td
-                    style={{
-                      padding: "5.5px 5px",
-                      textAlign: "right",
-                      color: "#059669",
-                    }}
-                  >
-                    {formatPdfINR(totalCollectionSum)}
-                  </td>
                 </tr>
               )}
             </tbody>
@@ -3247,7 +3250,7 @@ function AccountsPdfExportTemplate({
   });
 
   // ---------------------------------------------------------------------------
-  // SECTION 9: Payment Mode & Bank Breakdown (Dedicated Separate Page)
+  // SECTION 8: Payment Mode & Bank Breakdown (Dedicated Separate Page)
   // ---------------------------------------------------------------------------
   const pdfPaymentModes = accountsAnalytics.paymentModes || [];
   const pdfSubPaymentBanks = accountsAnalytics.subPaymentBanks || [];
@@ -3262,7 +3265,7 @@ function AccountsPdfExportTemplate({
     >
       <div>
         {renderPageHeader(
-          "PAYMENT MODE & BANK BREAKDOWN",
+          "8. PAYMENT MODE & BANK BREAKDOWN",
           "Payment Mode Distribution & Bank Settlement Attribution",
           "#4f46e5",
         )}
@@ -5114,6 +5117,59 @@ export default function AccountsReport({
 
   const ACCOUNTS_SECTIONS_CONFIG = [
     {
+      id: "total_collection",
+      metricKey: "total_collection",
+      newKey: "total_collection_new",
+      title: "Total Collection",
+      icon: <TbTargetArrow style={{ color: "#059669" }} size={19} />,
+      badgeBg: "#ecfdf5",
+      badgeColor: "#059669",
+      themeColor: "#059669",
+      totalAmount: Math.round(
+        Number(
+          metricsReportData.total_collection_new?.total !== undefined
+            ? metricsReportData.total_collection_new.total
+            : metricsReportData.total_collection,
+        ) || 0,
+      ),
+    },
+    {
+      id: "new_payment",
+      metricKey: "new_payment",
+      newKey: "new_payment_new",
+      title: "New Payment Collection",
+      icon: <LuIndianRupee style={{ color: "#0284c7" }} size={18} />,
+      badgeBg: "#f0f9ff",
+      badgeColor: "#0284c7",
+      themeColor: "#0284c7",
+      totalAmount: Math.round(
+        Number(
+          metricsReportData.new_payment_new?.total !== undefined
+            ? metricsReportData.new_payment_new.total
+            : metricsReportData.new_payment_collection ||
+                metricsReportData.new_payment,
+        ) || 0,
+      ),
+    },
+    {
+      id: "re_payment",
+      metricKey: "re_payment",
+      newKey: "re_payment_new",
+      title: "Re-Payment Collection",
+      icon: <LuRefreshCw style={{ color: "#ea580c" }} size={18} />,
+      badgeBg: "#fff7ed",
+      badgeColor: "#ea580c",
+      themeColor: "#ea580c",
+      totalAmount: Math.round(
+        Number(
+          metricsReportData.re_payment_new?.total !== undefined
+            ? metricsReportData.re_payment_new.total
+            : metricsReportData.re_payment_collection ||
+                metricsReportData.re_payment,
+        ) || 0,
+      ),
+    },
+    {
       id: "sale_volume",
       metricKey: "sale_volume",
       newKey: "sale_volume_new",
@@ -5161,59 +5217,6 @@ export default function AccountsReport({
           metricsReportData.pending_payment_new?.total !== undefined
             ? metricsReportData.pending_payment_new.total
             : metricsReportData.pending_payment,
-        ) || 0,
-      ),
-    },
-    {
-      id: "new_payment",
-      metricKey: "new_payment",
-      newKey: "new_payment_new",
-      title: "New Payment Collection",
-      icon: <LuIndianRupee style={{ color: "#0284c7" }} size={18} />,
-      badgeBg: "#f0f9ff",
-      badgeColor: "#0284c7",
-      themeColor: "#0284c7",
-      totalAmount: Math.round(
-        Number(
-          metricsReportData.new_payment_new?.total !== undefined
-            ? metricsReportData.new_payment_new.total
-            : metricsReportData.new_payment_collection ||
-                metricsReportData.new_payment,
-        ) || 0,
-      ),
-    },
-    {
-      id: "re_payment",
-      metricKey: "re_payment",
-      newKey: "re_payment_new",
-      title: "Re-Payment Collection",
-      icon: <LuRefreshCw style={{ color: "#ea580c" }} size={18} />,
-      badgeBg: "#fff7ed",
-      badgeColor: "#ea580c",
-      themeColor: "#ea580c",
-      totalAmount: Math.round(
-        Number(
-          metricsReportData.re_payment_new?.total !== undefined
-            ? metricsReportData.re_payment_new.total
-            : metricsReportData.re_payment_collection ||
-                metricsReportData.re_payment,
-        ) || 0,
-      ),
-    },
-    {
-      id: "total_collection",
-      metricKey: "total_collection",
-      newKey: "total_collection_new",
-      title: "Total Collection",
-      icon: <TbTargetArrow style={{ color: "#059669" }} size={19} />,
-      badgeBg: "#ecfdf5",
-      badgeColor: "#059669",
-      themeColor: "#059669",
-      totalAmount: Math.round(
-        Number(
-          metricsReportData.total_collection_new?.total !== undefined
-            ? metricsReportData.total_collection_new.total
-            : metricsReportData.total_collection,
         ) || 0,
       ),
     },
@@ -5304,6 +5307,29 @@ export default function AccountsReport({
         "Notes",
       ]);
       rows.push([
+        "Total Collection",
+        Math.round(Number(accountsAnalytics.totalCollection)),
+        `₹${Math.round(Number(accountsAnalytics.totalCollection)).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.collectionRatio} of Sale Volume`,
+        accountsAnalytics.isTargetAchieved
+          ? "Target Achieved"
+          : `Below Target (${accountsAnalytics.targetAchievementPercent}%)`,
+      ]);
+      rows.push([
+        "New Payment Collection",
+        Math.round(Number(accountsAnalytics.newPaymentCollection)),
+        `₹${Math.round(Number(accountsAnalytics.newPaymentCollection)).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.newPaymentRatio} of Collection`,
+        `Daily Avg: ₹${Math.round(Number(accountsAnalytics.newPaymentCollectionDailyAvg || 0)).toLocaleString("en-IN")}`,
+      ]);
+      rows.push([
+        "Re-Payment Collection",
+        Math.round(Number(accountsAnalytics.rePaymentCollection)),
+        `₹${Math.round(Number(accountsAnalytics.rePaymentCollection)).toLocaleString("en-IN")}`,
+        `${accountsAnalytics.rePaymentRatio} of Collection`,
+        `Daily Avg: ₹${Math.round(Number(accountsAnalytics.rePaymentCollectionDailyAvg || 0)).toLocaleString("en-IN")}`,
+      ]);
+      rows.push([
         "Sale Volume",
         Math.round(Number(accountsAnalytics.saleVolume)),
         `₹${Math.round(Number(accountsAnalytics.saleVolume)).toLocaleString("en-IN")}`,
@@ -5332,29 +5358,6 @@ export default function AccountsReport({
         `Daily Avg: ₹${Math.round(Number(accountsAnalytics.collectionDailyAvg || 0)).toLocaleString("en-IN")}`,
       ]);
       rows.push([
-        "Total Collection",
-        Math.round(Number(accountsAnalytics.totalCollection)),
-        `₹${Math.round(Number(accountsAnalytics.totalCollection)).toLocaleString("en-IN")}`,
-        `${accountsAnalytics.collectionRatio} of Sale Volume`,
-        accountsAnalytics.isTargetAchieved
-          ? "Target Achieved"
-          : `Below Target (${accountsAnalytics.targetAchievementPercent}%)`,
-      ]);
-      rows.push([
-        "New Payment Collection",
-        Math.round(Number(accountsAnalytics.newPaymentCollection)),
-        `₹${Math.round(Number(accountsAnalytics.newPaymentCollection)).toLocaleString("en-IN")}`,
-        `${accountsAnalytics.newPaymentRatio} of Collection`,
-        `Daily Avg: ₹${Math.round(Number(accountsAnalytics.newPaymentCollectionDailyAvg || 0)).toLocaleString("en-IN")}`,
-      ]);
-      rows.push([
-        "Re-Payment Collection",
-        Math.round(Number(accountsAnalytics.rePaymentCollection)),
-        `₹${Math.round(Number(accountsAnalytics.rePaymentCollection)).toLocaleString("en-IN")}`,
-        `${accountsAnalytics.rePaymentRatio} of Collection`,
-        `Daily Avg: ₹${Math.round(Number(accountsAnalytics.rePaymentCollectionDailyAvg || 0)).toLocaleString("en-IN")}`,
-      ]);
-      rows.push([
         "Pending Payment",
         Math.round(Number(accountsAnalytics.pendingPayment)),
         `₹${Math.round(Number(accountsAnalytics.pendingPayment)).toLocaleString("en-IN")}`,
@@ -5363,9 +5366,41 @@ export default function AccountsReport({
       ]);
       rows.push([]);
 
-      // Loop through all 6 Accounts Regional & User Distribution Sections
+      // 1. Payment Verification & Audit Status
+      rows.push(["1. PAYMENT VERIFICATION & AUDIT STATUS"]);
+      rows.push([
+        "Metric Name",
+        "Raw Amount (₹)",
+        "Formatted Amount",
+        "Daily Average",
+        "Status / Share",
+      ]);
+      rows.push([
+        "Verified Payments",
+        Math.round(Number(reportData.verified) || 0),
+        `₹${Math.round(Number(reportData.verified)).toLocaleString("en-IN")}`,
+        `₹${Math.round(Number(accountsAnalytics.verifiedDailyAvg)).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.verifiedPercent}% of Verified Pool`,
+      ]);
+      rows.push([
+        "Need to Verify",
+        Math.round(Number(reportData.need_to_verify) || 0),
+        `₹${Math.round(Number(reportData.need_to_verify)).toLocaleString("en-IN")}`,
+        `₹${Math.round(Number(accountsAnalytics.needToVerifyDailyAvg)).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.needToVerifyPercent}% Awaiting Review`,
+      ]);
+      rows.push([
+        "Rejected Payments",
+        Math.round(Number(reportData.rejected) || 0),
+        `₹${Math.round(Number(reportData.rejected)).toLocaleString("en-IN")}`,
+        `₹${Math.round(Number(accountsAnalytics.rejectedDailyAvg)).toLocaleString("en-IN")} / day`,
+        `${accountsAnalytics.rejectedPercent}% Rejected`,
+      ]);
+      rows.push([]);
+
+      // Loop through all 6 Accounts Regional & User Distribution Sections (2..7)
       ACCOUNTS_SECTIONS_CONFIG.forEach((sec, sIdx) => {
-        const sectionNum = sIdx + 1;
+        const sectionNum = sIdx + 2;
         const sectionTitle = selectedRegionId
           ? `Branch-Wise ${sec.title} Summary & Regional Distribution`
           : `${sec.title} Summary & Regional Distribution`;
@@ -5537,40 +5572,8 @@ export default function AccountsReport({
         rows.push([]);
       });
 
-      // 7. Payment Verification & Audit Status
-      rows.push(["7. PAYMENT VERIFICATION & AUDIT STATUS"]);
-      rows.push([
-        "Metric Name",
-        "Raw Amount (₹)",
-        "Formatted Amount",
-        "Daily Average",
-        "Status / Share",
-      ]);
-      rows.push([
-        "Verified Payments",
-        Math.round(Number(reportData.verified) || 0),
-        `₹${Math.round(Number(reportData.verified)).toLocaleString("en-IN")}`,
-        `₹${Math.round(Number(accountsAnalytics.verifiedDailyAvg)).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.verifiedPercent}% of Verified Pool`,
-      ]);
-      rows.push([
-        "Need to Verify",
-        Math.round(Number(reportData.need_to_verify) || 0),
-        `₹${Math.round(Number(reportData.need_to_verify)).toLocaleString("en-IN")}`,
-        `₹${Math.round(Number(accountsAnalytics.needToVerifyDailyAvg)).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.needToVerifyPercent}% Awaiting Review`,
-      ]);
-      rows.push([
-        "Rejected Payments",
-        Math.round(Number(reportData.rejected) || 0),
-        `₹${Math.round(Number(reportData.rejected)).toLocaleString("en-IN")}`,
-        `₹${Math.round(Number(accountsAnalytics.rejectedDailyAvg)).toLocaleString("en-IN")} / day`,
-        `${accountsAnalytics.rejectedPercent}% Rejected`,
-      ]);
-      rows.push([]);
-
       // 8. Payment Modes & Banks Attribution
-      rows.push(["8. PAYMENT MODES DISTRIBUTION"]);
+      rows.push(["8. PAYMENT MODE & BANK BREAKDOWN - MODES"]);
       rows.push([
         "Payment Mode",
         "Raw Amount (₹)",
@@ -5587,7 +5590,7 @@ export default function AccountsReport({
       });
       rows.push([]);
 
-      rows.push(["9. PAYMENT BANKS DISTRIBUTION"]);
+      rows.push(["8. PAYMENT MODE & BANK BREAKDOWN - BANKS"]);
       rows.push([
         "Bank / Sub-Channel",
         "Mode",
@@ -5922,75 +5925,10 @@ export default function AccountsReport({
               Accounts Analytics & Regional Distribution Sections (6 Metrics)
               1. Sale Volume Summary & Regional Distribution
               2. Collection Summary & Regional Distribution
-              3. Pending Payment Summary & Regional Distribution
-              4. New Payment Collection Summary & Regional Distribution
-              5. Re-Payment Collection Summary & Regional Distribution
-              6. Total Collection Summary & Regional Distribution
-              ==================================================================== */}
-          {ACCOUNTS_SECTIONS_CONFIG.map((sec, sIdx) => {
-            const isSelectedRegHub =
-              selectedRegionId == 3 ||
-              String(selectedRegionId).toLowerCase() === "hub";
-            const isSingleUserScope =
-              !hasAllRegionsPermission &&
-              selectedUserId.length === 0 &&
-              (accountsUsers?.length > 0
-                ? accountsUsers.length
-                : downlineUsers?.length || 0) <= 1;
-            const sectionTitle = !hasAllRegionsPermission
-              ? isSingleUserScope
-                ? `${sec.title} Summary & Peer Standing`
-                : isSelectedRegHub
-                  ? `${sec.title} Summary & Regional Distribution`
-                  : `Branch-Wise ${sec.title} Summary`
-              : selectedBranchId && !isSelectedRegHub
-                ? `${sec.title} Summary`
-                : selectedRegionId
-                  ? isSelectedRegHub
-                    ? `${sec.title} Summary & Regional Distribution`
-                    : `Branch-Wise ${sec.title} Summary`
-                  : `${sec.title} Summary & Regional Distribution`;
-            const badgeText = !hasAllRegionsPermission
-              ? isSingleUserScope
-                ? isSelectedRegHub
-                  ? "Region Peer Ranking"
-                  : "Region & Branch Peers"
-                : "Region & Branch Divisions"
-              : selectedBranchId && !isSelectedRegHub
-                ? "Region & Branch Divisions"
-                : selectedRegionId
-                  ? isSelectedRegHub
-                    ? "Overall & Regional Divisions"
-                    : "Overall & Branch Divisions"
-                  : "Overall & Regional Divisions";
-            const cards = buildRegionalCardsData(
-              sec.metricKey,
-              sec.totalAmount,
-              sec.themeColor,
-              sec.newKey,
-            );
-
-            return (
-              <AccountsRegionalSection
-                key={sec.id}
-                title={sectionTitle}
-                icon={sec.icon}
-                badgeText={badgeText}
-                badgeStyle={{ background: sec.badgeBg, color: sec.badgeColor }}
-                cards={cards}
-                themeColor={sec.themeColor}
-                marginTop={sIdx === 0 ? 6 : 28}
-                highlightUserId={
-                  !hasAllRegionsPermission ? roleRegionConfig.viewUserId : ""
-                }
-              />
-            );
-          })}
-
           {/* ----------------------------------------------------------------
-              SECTION 3: Payment Verification & Audit Status (3 Cards)
+              1. Payment Verification & Audit Status (3 Cards)
               ---------------------------------------------------------------- */}
-          <div className="presales_section_header" style={{ marginTop: 28 }}>
+          <div className="presales_section_header" style={{ marginTop: 6 }}>
             <h2 className="presales_section_title">
               <HiOutlineShieldCheck style={{ color: "#7c3aed" }} size={20} />{" "}
               Payment Verification & Audit Status
@@ -6196,6 +6134,75 @@ export default function AccountsReport({
               </div>
             </Col>
           </Row>
+
+          {/* ====================================================================
+              2–7. Regional & Branch Distribution Breakdown Sections:
+              2. Total Collection Summary & Regional Distribution
+              3. New Payment Collection Summary & Regional Distribution
+              4. Re-Payment Collection Summary & Regional Distribution
+              5. Sale Volume Summary & Regional Distribution
+              6. Collection Summary & Regional Distribution
+              7. Pending Payment Summary & Regional Distribution
+              ==================================================================== */}
+          {ACCOUNTS_SECTIONS_CONFIG.map((sec) => {
+            const isSelectedRegHub =
+              selectedRegionId == 3 ||
+              String(selectedRegionId).toLowerCase() === "hub";
+            const isSingleUserScope =
+              !hasAllRegionsPermission &&
+              selectedUserId.length === 0 &&
+              (accountsUsers?.length > 0
+                ? accountsUsers.length
+                : downlineUsers?.length || 0) <= 1;
+            const sectionTitle = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? `${sec.title} Summary & Peer Standing`
+                : isSelectedRegHub
+                  ? `${sec.title} Summary & Regional Distribution`
+                  : `Branch-Wise ${sec.title} Summary`
+              : selectedBranchId && !isSelectedRegHub
+                ? `${sec.title} Summary`
+                : selectedRegionId
+                  ? isSelectedRegHub
+                    ? `${sec.title} Summary & Regional Distribution`
+                    : `Branch-Wise ${sec.title} Summary`
+                  : `${sec.title} Summary & Regional Distribution`;
+            const badgeText = !hasAllRegionsPermission
+              ? isSingleUserScope
+                ? isSelectedRegHub
+                  ? "Region Peer Ranking"
+                  : "Region & Branch Peers"
+                : "Region & Branch Divisions"
+              : selectedBranchId && !isSelectedRegHub
+                ? "Region & Branch Divisions"
+                : selectedRegionId
+                  ? isSelectedRegHub
+                    ? "Overall & Regional Divisions"
+                    : "Overall & Branch Divisions"
+                  : "Overall & Regional Divisions";
+            const cards = buildRegionalCardsData(
+              sec.metricKey,
+              sec.totalAmount,
+              sec.themeColor,
+              sec.newKey,
+            );
+
+            return (
+              <AccountsRegionalSection
+                key={sec.id}
+                title={sectionTitle}
+                icon={sec.icon}
+                badgeText={badgeText}
+                badgeStyle={{ background: sec.badgeBg, color: sec.badgeColor }}
+                cards={cards}
+                themeColor={sec.themeColor}
+                marginTop={28}
+                highlightUserId={
+                  !hasAllRegionsPermission ? roleRegionConfig.viewUserId : ""
+                }
+              />
+            );
+          })}
 
           {/* ----------------------------------------------------------------
               SECTION 4: Payment Mode & Bank Breakdown (Last Section)

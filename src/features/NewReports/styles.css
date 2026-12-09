@@ -376,6 +376,44 @@
   box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
 }
 
+/* 8. Tickets Report Theme (Crisp Rose / Crimson) */
+.mgmt_theme_tickets .mgmt_card_icon_circle {
+  background: #ffe4e6;
+  color: #e11d48;
+}
+.mgmt_theme_tickets .mgmt_card_count,
+.mgmt_theme_tickets .mgmt_card_action_hint {
+  color: #e11d48;
+}
+.mgmt_theme_tickets::after {
+  background: linear-gradient(90deg, #fb7185 0%, #e11d48 100%);
+}
+.mgmt_theme_tickets:hover {
+  transform: translateY(-2px);
+  border-color: #fecdd3;
+  box-shadow: 0 8px 18px -4px rgba(225, 29, 72, 0.14);
+}
+.mgmt_theme_tickets:hover::after {
+  opacity: 1;
+}
+.mgmt_theme_tickets:hover .mgmt_card_icon_circle {
+  transform: scale(1.06);
+}
+
+.tickets_header_icon_box {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 12px;
+  background: #ffe4e6;
+  color: #e11d48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.14);
+}
+
 .trainer_payments_header_icon_box {
   width: 44px;
   height: 44px;

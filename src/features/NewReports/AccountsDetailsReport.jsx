@@ -41,7 +41,7 @@ import {
   FiLayers,
 } from "react-icons/fi";
 import { FaRupeeSign } from "react-icons/fa";
-import { LuLandmark } from "react-icons/lu";
+import { LuLandmark, LuIndianRupee, LuRefreshCw } from "react-icons/lu";
 import { HiOutlineBuildingOffice2, HiOutlineSparkles } from "react-icons/hi2";
 import { TbTargetArrow } from "react-icons/tb";
 import CommonMuiCustomDatePicker from "../Common/CommonMuiCustomDatePicker";
@@ -76,12 +76,12 @@ const formatCount = (val) => {
 };
 
 const MATRIX_METRICS = [
+  { key: "total_collection", label: "Total Collection", color: "#059669" },
+  { key: "new_payment", label: "New Payment", color: "#0284c7" },
+  { key: "re_payment", label: "Re-Payment", color: "#ea580c" },
   { key: "sale_volume", label: "Sale Volume", color: "#4f46e5" },
   { key: "collection", label: "Collection", color: "#c026d3" },
   { key: "pending_payment", label: "Pending Payment", color: "#dc2626" },
-  { key: "new_payment", label: "New Payment", color: "#0284c7" },
-  { key: "re_payment", label: "Re-Payment", color: "#ea580c" },
-  { key: "total_collection", label: "Total Collection", color: "#059669" },
 ];
 
 const PAYMENT_MODE_CONFIG = [
@@ -474,6 +474,36 @@ const getEntityDailyColumns = (
     ),
   },
   {
+    title: "Total Collection",
+    dataIndex: "total_collection",
+    key: "total_collection",
+    align: "right",
+    sorter: (a, b) => a.total_collection - b.total_collection,
+    render: (v) => (
+      <span style={{ fontWeight: 700, color: "#059669" }}>{formatINR(v)}</span>
+    ),
+  },
+  {
+    title: "New Payment",
+    dataIndex: "new_payment",
+    key: "new_payment",
+    align: "right",
+    sorter: (a, b) => a.new_payment - b.new_payment,
+    render: (v) => (
+      <span style={{ fontWeight: 600, color: "#0284c7" }}>{formatINR(v)}</span>
+    ),
+  },
+  {
+    title: "Re-Payment",
+    dataIndex: "re_payment",
+    key: "re_payment",
+    align: "right",
+    sorter: (a, b) => a.re_payment - b.re_payment,
+    render: (v) => (
+      <span style={{ fontWeight: 600, color: "#ea580c" }}>{formatINR(v)}</span>
+    ),
+  },
+  {
     title: "Sale Volume",
     dataIndex: "sale_volume",
     key: "sale_volume",
@@ -510,37 +540,6 @@ const getEntityDailyColumns = (
       <span style={{ fontWeight: 700, color: v > 0 ? "#dc2626" : "#94a3b8" }}>
         {formatINR(v)}
       </span>
-    ),
-  },
-  {
-    title: "New Payment",
-    dataIndex: "new_payment",
-    key: "new_payment",
-    align: "right",
-    sorter: (a, b) => a.new_payment - b.new_payment,
-    render: (v) => (
-      <span style={{ fontWeight: 600, color: "#0284c7" }}>{formatINR(v)}</span>
-    ),
-  },
-  {
-    title: "Re-Payment",
-    dataIndex: "re_payment",
-    key: "re_payment",
-    align: "right",
-    sorter: (a, b) => a.re_payment - b.re_payment,
-    render: (v) => (
-      <span style={{ fontWeight: 600, color: "#ea580c" }}>{formatINR(v)}</span>
-    ),
-  },
-  {
-    title: "Total Collection",
-    dataIndex: "total_collection",
-    key: "total_collection",
-    fixed: "right",
-    align: "right",
-    sorter: (a, b) => a.total_collection - b.total_collection,
-    render: (v) => (
-      <span style={{ fontWeight: 700, color: "#059669" }}>{formatINR(v)}</span>
     ),
   },
 ];
@@ -865,32 +864,8 @@ function BranchExpandedPanel({ branch, isMonthWise = false }) {
               ),
             },
             {
-              title: "Sale Volume",
-              dataIndex: "sale_volume",
-              align: "right",
-              render: (v) => formatINR(v),
-            },
-            {
-              title: "Admissions",
-              dataIndex: "customer_count",
-              align: "center",
-              render: (v) => formatCount(v),
-            },
-            {
               title: "Total Collection",
               dataIndex: "total_collection",
-              align: "right",
-              render: (v) => formatINR(v),
-            },
-            {
-              title: "Collection",
-              dataIndex: "collection",
-              align: "right",
-              render: (v) => formatINR(v),
-            },
-            {
-              title: "Pending",
-              dataIndex: "pending_payment",
               align: "right",
               render: (v) => formatINR(v),
             },
@@ -903,6 +878,30 @@ function BranchExpandedPanel({ branch, isMonthWise = false }) {
             {
               title: "Re-Pay",
               dataIndex: "re_payment",
+              align: "right",
+              render: (v) => formatINR(v),
+            },
+            {
+              title: "Sale Volume",
+              dataIndex: "sale_volume",
+              align: "right",
+              render: (v) => formatINR(v),
+            },
+            {
+              title: "Admissions",
+              dataIndex: "customer_count",
+              align: "center",
+              render: (v) => formatCount(v),
+            },
+            {
+              title: "Collection",
+              dataIndex: "collection",
+              align: "right",
+              render: (v) => formatINR(v),
+            },
+            {
+              title: "Pending",
+              dataIndex: "pending_payment",
               align: "right",
               render: (v) => formatINR(v),
             },
@@ -1404,8 +1403,8 @@ export default function AccountsDetailsReport({
   const [uiBranchViewMode, setUiBranchViewMode] = useState("grouped");
   const [counsellorViewMode, setCounsellorViewMode] = useState("grouped"); // "grouped" | "datewise"
   const [uiCounsellorViewMode, setUiCounsellorViewMode] = useState("grouped");
-  const [matrixMetric, setMatrixMetric] = useState("sale_volume");
-  const [uiMatrixMetric, setUiMatrixMetric] = useState("sale_volume");
+  const [matrixMetric, setMatrixMetric] = useState("total_collection");
+  const [uiMatrixMetric, setUiMatrixMetric] = useState("total_collection");
   const [paymentBreakdownTab, setPaymentBreakdownTab] = useState("modes"); // "modes" | "banks"
   const [paymentViewMode, setPaymentViewMode] = useState("datewise"); // "datewise" | "grouped"
 
@@ -2536,23 +2535,23 @@ export default function AccountsDetailsReport({
         ...(isMonthWise
           ? { Month: d.displayDate, Cycle: d.weekday }
           : { Date: d.date, Day: d.weekday }),
+        Verified: d.verified,
+        "Need to Verify": d.need_to_verify,
+        Rejected: d.rejected,
+        "Total Collection": d.total_collection,
+        "New Payment": d.new_payment,
+        "Re-Payment": d.re_payment,
         "Sale Volume": d.sale_volume,
         Admissions: d.customer_count,
         "Course Fees": d.course_fees,
         "GST Amount": d.gst_amount,
         Collection: d.collection,
         "Pending Payment": d.pending_payment,
-        "New Payment": d.new_payment,
-        "Re-Payment": d.re_payment,
-        "Total Collection": d.total_collection,
         Cash: Math.round(Number(d.payments?.cash) || 0),
         "Card (POS)": Math.round(Number(d.payments?.card_pos) || 0),
         UPI: Math.round(Number(d.payments?.upi) || 0),
         Razorpay: Math.round(Number(d.payments?.razorPay) || 0),
         Bank: Math.round(Number(d.payments?.bank) || 0),
-        Verified: d.verified,
-        "Need to Verify": d.need_to_verify,
-        Rejected: d.rejected,
       }));
       XLSX.utils.book_append_sheet(
         wb,
@@ -2564,13 +2563,13 @@ export default function AccountsDetailsReport({
         "S.No": idx + 1,
         Branch: b.name,
         Region: b.region_name,
+        "Total Collection": b.total_collection,
+        "New Payment": b.new_payment,
+        "Re-Payment": b.re_payment,
         "Sale Volume": b.sale_volume,
         Admissions: b.customer_count,
         Collection: b.collection,
         "Pending Payment": b.pending_payment,
-        "New Payment": b.new_payment,
-        "Re-Payment": b.re_payment,
-        "Total Collection": b.total_collection,
       }));
       XLSX.utils.book_append_sheet(
         wb,
@@ -2584,13 +2583,13 @@ export default function AccountsDetailsReport({
         Name: u.user_name,
         Branch: u.branch_name,
         Region: u.region_name,
+        "Total Collection": u.total_collection,
+        "New Payment": u.new_payment,
+        "Re-Payment": u.re_payment,
         "Sale Volume": u.sale_volume,
         Admissions: u.customer_count || 0,
         Collection: u.collection,
         "Pending Payment": u.pending_payment,
-        "New Payment": u.new_payment,
-        "Re-Payment": u.re_payment,
-        "Total Collection": u.total_collection,
       }));
       XLSX.utils.book_append_sheet(
         wb,
@@ -2598,11 +2597,11 @@ export default function AccountsDetailsReport({
         "User Ledger",
       );
 
-      const exportMatrixMetrics = [
-        MATRIX_METRICS[0],
-        { key: "customer_count", label: "Admissions" },
-        ...MATRIX_METRICS.slice(1),
-      ];
+      const exportMatrixMetrics = MATRIX_METRICS.flatMap((m) =>
+        m.key === "sale_volume"
+          ? [m, { key: "customer_count", label: "Admissions" }]
+          : [m],
+      );
 
       const branchHorizontalRows = [];
       filteredBranches.forEach((b, idx) => {
@@ -2891,6 +2890,84 @@ export default function AccountsDetailsReport({
         ),
       },
       {
+        title: "Verification",
+        key: "verification",
+        width: 170,
+        align: "center",
+        render: (_, r) => (
+          <div
+            style={{
+              display: "inline-flex",
+              gap: 4,
+              flexWrap: "wrap",
+              justifyContent: "center",
+            }}
+          >
+            <Tag
+              color="success"
+              style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
+            >
+              ✓ {formatINR(r.verified)}
+            </Tag>
+            {r.need_to_verify > 0 && (
+              <Tag
+                color="warning"
+                style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
+              >
+                ⏳ {formatINR(r.need_to_verify)}
+              </Tag>
+            )}
+            {r.rejected > 0 && (
+              <Tag
+                color="error"
+                style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
+              >
+                ✕ {formatINR(r.rejected)}
+              </Tag>
+            )}
+          </div>
+        ),
+      },
+      {
+        title: "Total Collection",
+        dataIndex: "total_collection",
+        key: "total_collection",
+        width: 160,
+        align: "right",
+        sorter: (a, b) => a.total_collection - b.total_collection,
+        render: (val) => (
+          <span style={{ fontWeight: 700, color: "#059669" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "New Payment",
+        dataIndex: "new_payment",
+        key: "new_payment",
+        width: 130,
+        align: "right",
+        sorter: (a, b) => a.new_payment - b.new_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#0284c7" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "Re-Payment",
+        dataIndex: "re_payment",
+        key: "re_payment",
+        width: 130,
+        align: "right",
+        sorter: (a, b) => a.re_payment - b.re_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#ea580c" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
         title: "Sale Volume",
         dataIndex: "sale_volume",
         key: "sale_volume",
@@ -2941,84 +3018,6 @@ export default function AccountsDetailsReport({
           </span>
         ),
       },
-      {
-        title: "New Payment",
-        dataIndex: "new_payment",
-        key: "new_payment",
-        width: 130,
-        align: "right",
-        sorter: (a, b) => a.new_payment - b.new_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#0284c7" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Re-Payment",
-        dataIndex: "re_payment",
-        key: "re_payment",
-        width: 130,
-        align: "right",
-        sorter: (a, b) => a.re_payment - b.re_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#ea580c" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Total Collection",
-        dataIndex: "total_collection",
-        key: "total_collection",
-        width: 160,
-        align: "right",
-        sorter: (a, b) => a.total_collection - b.total_collection,
-        render: (val) => (
-          <span style={{ fontWeight: 700, color: "#059669" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Verification",
-        key: "verification",
-        width: 170,
-        align: "center",
-        render: (_, r) => (
-          <div
-            style={{
-              display: "inline-flex",
-              gap: 4,
-              flexWrap: "wrap",
-              justifyContent: "center",
-            }}
-          >
-            <Tag
-              color="success"
-              style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
-            >
-              ✓ {formatINR(r.verified)}
-            </Tag>
-            {r.need_to_verify > 0 && (
-              <Tag
-                color="warning"
-                style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
-              >
-                ⏳ {formatINR(r.need_to_verify)}
-              </Tag>
-            )}
-            {r.rejected > 0 && (
-              <Tag
-                color="error"
-                style={{ margin: 0, fontSize: "10.5px", fontWeight: 600 }}
-              >
-                ✕ {formatINR(r.rejected)}
-              </Tag>
-            )}
-          </div>
-        ),
-      },
     ],
     [isMonthWise],
   );
@@ -3049,6 +3048,45 @@ export default function AccountsDetailsReport({
         key: "region",
         width: 100,
         render: (text) => renderRegionTag(text),
+      },
+      {
+        title: "Total Collection",
+        dataIndex: "total_collection",
+        key: "total_collection",
+        width: 160,
+        align: "right",
+        sorter: (a, b) => a.total_collection - b.total_collection,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#059669" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "New Payment",
+        dataIndex: "new_payment",
+        key: "new_payment",
+        width: 130,
+        align: "right",
+        sorter: (a, b) => a.new_payment - b.new_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#0284c7" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "Re-Payment",
+        dataIndex: "re_payment",
+        key: "re_payment",
+        width: 130,
+        align: "right",
+        sorter: (a, b) => a.re_payment - b.re_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#ea580c" }}>
+            {formatINR(val)}
+          </span>
+        ),
       },
       {
         title: "Sale Volume",
@@ -3097,46 +3135,6 @@ export default function AccountsDetailsReport({
               color: val > 0 ? "#dc2626" : "#94a3b8",
             }}
           >
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "New Payment",
-        dataIndex: "new_payment",
-        key: "new_payment",
-        width: 130,
-        align: "right",
-        sorter: (a, b) => a.new_payment - b.new_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#0284c7" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Re-Payment",
-        dataIndex: "re_payment",
-        key: "re_payment",
-        width: 130,
-        align: "right",
-        sorter: (a, b) => a.re_payment - b.re_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#ea580c" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Total Collection",
-        dataIndex: "total_collection",
-        key: "total_collection",
-        width: 160,
-        align: "right",
-        fixed: "right",
-        sorter: (a, b) => a.total_collection - b.total_collection,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#059669" }}>
             {formatINR(val)}
           </span>
         ),
@@ -3198,6 +3196,45 @@ export default function AccountsDetailsReport({
         render: (text) => renderRegionTag(text),
       },
       {
+        title: "Total Collection",
+        dataIndex: "total_collection",
+        key: "total_collection",
+        width: 168,
+        align: "right",
+        sorter: (a, b) => a.total_collection - b.total_collection,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#059669" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "New Payment",
+        dataIndex: "new_payment",
+        key: "new_payment",
+        width: 135,
+        align: "right",
+        sorter: (a, b) => a.new_payment - b.new_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#0284c7" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
+        title: "Re-Payment",
+        dataIndex: "re_payment",
+        key: "re_payment",
+        width: 135,
+        align: "right",
+        sorter: (a, b) => a.re_payment - b.re_payment,
+        render: (val) => (
+          <span style={{ fontWeight: 600, color: "#ea580c" }}>
+            {formatINR(val)}
+          </span>
+        ),
+      },
+      {
         title: "Sale Volume",
         dataIndex: "sale_volume",
         key: "sale_volume",
@@ -3244,46 +3281,6 @@ export default function AccountsDetailsReport({
               color: val > 0 ? "#dc2626" : "#94a3b8",
             }}
           >
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "New Payment",
-        dataIndex: "new_payment",
-        key: "new_payment",
-        width: 135,
-        align: "right",
-        sorter: (a, b) => a.new_payment - b.new_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#0284c7" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Re-Payment",
-        dataIndex: "re_payment",
-        key: "re_payment",
-        width: 135,
-        align: "right",
-        sorter: (a, b) => a.re_payment - b.re_payment,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#ea580c" }}>
-            {formatINR(val)}
-          </span>
-        ),
-      },
-      {
-        title: "Total Collection",
-        dataIndex: "total_collection",
-        key: "total_collection",
-        width: 168,
-        align: "right",
-        fixed: "right",
-        sorter: (a, b) => a.total_collection - b.total_collection,
-        render: (val) => (
-          <span style={{ fontWeight: 600, color: "#059669" }}>
             {formatINR(val)}
           </span>
         ),
@@ -3826,218 +3823,11 @@ export default function AccountsDetailsReport({
         <AccountsDetailsSkeleton />
       ) : (
         <>
-          {/* Primary 4 Executive KPI Cards: Sale Volume, Collection, Pending, Total Collection */}
-          <Row gutter={[16, 16]}>
-            {/* Card 1: Sale Volume */}
-            <Col xs={24} sm={12} md={12} lg={6}>
-              <div className="presales_stat_card">
-                <div className="presales_card_top" style={{ marginBottom: 8 }}>
-                  <div>
-                    <p className="presales_stat_label">Sale Volume</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#4f46e5", marginTop: 2 }}
-                    >
-                      {formatINR(parsedData.totals.sale_volume)}
-                    </h3>
-                  </div>
-                  <div
-                    className="presales_stat_icon_wrapper"
-                    style={{ background: "#eef2ff", color: "#4f46e5" }}
-                  >
-                    <FiTrendingUp size={19} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span className="presales_badge presales_avg_badge">
-                    <HiOutlineSparkles size={12} />
-                    <span className="presales_avg_label">Avg/Adm:</span>
-                    <strong className="presales_avg_val">
-                      {formatINR(parsedData.totals.avg_ticket)}
-                    </strong>
-                  </span>
-                  <span className="presales_stat_subtext">
-                    {formatCount(parsedData.totals.customer_count)} admissions
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 2: Collection */}
-            <Col xs={24} sm={12} md={12} lg={6}>
-              <div className="presales_stat_card">
-                <div className="presales_card_top" style={{ marginBottom: 8 }}>
-                  <div>
-                    <p className="presales_stat_label">Collection</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#c026d3", marginTop: 2 }}
-                    >
-                      {formatINR(parsedData.totals.collection)}
-                    </h3>
-                  </div>
-                  <div
-                    className="presales_stat_icon_wrapper"
-                    style={{ background: "#fdf4ff", color: "#c026d3" }}
-                  >
-                    <FaRupeeSign size={18} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span
-                    className="presales_badge"
-                    style={{
-                      background: "#fdf4ff",
-                      color: "#c026d3",
-                      border: "1px solid #f5d0fe",
-                    }}
-                  >
-                    {parsedData.totals.settled_collection_ratio}% of Sale Vol
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 3: Pending */}
-            <Col xs={24} sm={12} md={12} lg={6}>
-              <div className="presales_stat_card">
-                <div className="presales_card_top" style={{ marginBottom: 8 }}>
-                  <div>
-                    <p className="presales_stat_label">Pending</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#e11d48", marginTop: 2 }}
-                    >
-                      {formatINR(parsedData.totals.pending_payment)}
-                    </h3>
-                  </div>
-                  <div
-                    className="presales_stat_icon_wrapper"
-                    style={{ background: "#fff1f2", color: "#e11d48" }}
-                  >
-                    <FiClock size={19} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span
-                    className="presales_badge"
-                    style={{
-                      background: "#fff1f2",
-                      color: "#be123c",
-                      border: "1px solid #fecdd3",
-                    }}
-                  >
-                    {parsedData.totals.pending_ratio}% Outstanding
-                  </span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 4: Total Collection */}
-            <Col xs={24} sm={12} md={12} lg={6}>
-              <div className="presales_stat_card">
-                <div className="presales_card_top" style={{ marginBottom: 8 }}>
-                  <div>
-                    <p className="presales_stat_label">Total Collection</p>
-                    <h3
-                      className="presales_stat_value"
-                      style={{ color: "#059669", marginTop: 2 }}
-                    >
-                      {formatINR(parsedData.totals.total_collection)}
-                    </h3>
-                  </div>
-                  <div
-                    className="presales_stat_icon_wrapper"
-                    style={{ background: "#ecfdf5", color: "#059669" }}
-                  >
-                    <TbTargetArrow size={19} />
-                  </div>
-                </div>
-                <div className="presales_card_bottom">
-                  <span
-                    className="presales_badge"
-                    style={{
-                      background: "#ecfdf5",
-                      color: "#047857",
-                      border: "1px solid #a7f3d0",
-                    }}
-                  >
-                    {isMonthWise ? "Monthly Avg" : "Daily Avg"}:{" "}
-                    {formatINR(parsedData.totals.daily_coll_avg)}
-                  </span>
-                </div>
-              </div>
-            </Col>
-          </Row>
-
-          {/* Secondary Audit, Tax & Payment Type Strip */}
-          <div className="accounts_details_audit_strip">
-            <div className="accounts_audit_item">
-              <span
-                className="accounts_audit_dot"
-                style={{ background: "#4f46e5" }}
-              />
-              <div>
-                <div className="accounts_audit_label">Course Fees (Gross)</div>
-                <div className="accounts_audit_val">
-                  {formatINR(parsedData.totals.course_fees)}
-                </div>
-              </div>
-            </div>
-
-            <div className="accounts_audit_divider" />
-
-            <div className="accounts_audit_item">
-              <span
-                className="accounts_audit_dot"
-                style={{ background: "#64748b" }}
-              />
-              <div>
-                <div className="accounts_audit_label">GST Tax Component</div>
-                <div className="accounts_audit_val">
-                  {formatINR(parsedData.totals.gst_amount)}
-                </div>
-              </div>
-            </div>
-
-            <div className="accounts_audit_divider" />
-
-            <div className="accounts_audit_item">
-              <span
-                className="accounts_audit_dot"
-                style={{ background: "#0284c7" }}
-              />
-              <div>
-                <div className="accounts_audit_label">New Payment</div>
-                <div
-                  className="accounts_audit_val"
-                  style={{ color: "#0284c7" }}
-                >
-                  {formatINR(parsedData.totals.new_payment)}
-                </div>
-              </div>
-            </div>
-
-            <div className="accounts_audit_divider" />
-
-            <div className="accounts_audit_item">
-              <span
-                className="accounts_audit_dot"
-                style={{ background: "#ea580c" }}
-              />
-              <div>
-                <div className="accounts_audit_label">Re-Payment</div>
-                <div
-                  className="accounts_audit_val"
-                  style={{ color: "#ea580c" }}
-                >
-                  {formatINR(parsedData.totals.re_payment)}
-                </div>
-              </div>
-            </div>
-
-            <div className="accounts_audit_divider" />
-
+          {/* 1. Payment Verification, Tax & Audit Status Strip */}
+          <div
+            className="accounts_details_audit_strip"
+            style={{ marginTop: 0, marginBottom: 16 }}
+          >
             <div className="accounts_audit_item">
               <span
                 className="accounts_audit_dot"
@@ -4092,6 +3882,72 @@ export default function AccountsDetailsReport({
 
             <div className="accounts_audit_divider" />
 
+            <div className="accounts_audit_item">
+              <span
+                className="accounts_audit_dot"
+                style={{ background: "#c026d3" }}
+              />
+              <div>
+                <div className="accounts_audit_label">Collection</div>
+                <div
+                  className="accounts_audit_val"
+                  style={{ color: "#c026d3" }}
+                >
+                  {formatINR(parsedData.totals.collection)}
+                </div>
+              </div>
+            </div>
+
+            <div className="accounts_audit_divider" />
+
+            <div className="accounts_audit_item">
+              <span
+                className="accounts_audit_dot"
+                style={{ background: "#e11d48" }}
+              />
+              <div>
+                <div className="accounts_audit_label">Pending Payment</div>
+                <div
+                  className="accounts_audit_val"
+                  style={{ color: "#e11d48" }}
+                >
+                  {formatINR(parsedData.totals.pending_payment)}
+                </div>
+              </div>
+            </div>
+
+            <div className="accounts_audit_divider" />
+
+            <div className="accounts_audit_item">
+              <span
+                className="accounts_audit_dot"
+                style={{ background: "#4f46e5" }}
+              />
+              <div>
+                <div className="accounts_audit_label">Course Fees (Gross)</div>
+                <div className="accounts_audit_val">
+                  {formatINR(parsedData.totals.course_fees)}
+                </div>
+              </div>
+            </div>
+
+            <div className="accounts_audit_divider" />
+
+            <div className="accounts_audit_item">
+              <span
+                className="accounts_audit_dot"
+                style={{ background: "#64748b" }}
+              />
+              <div>
+                <div className="accounts_audit_label">GST Tax Component</div>
+                <div className="accounts_audit_val">
+                  {formatINR(parsedData.totals.gst_amount)}
+                </div>
+              </div>
+            </div>
+
+            <div className="accounts_audit_divider" />
+
             <div className="accounts_audit_item" style={{ minWidth: 100 }}>
               <span
                 className="accounts_audit_dot"
@@ -4108,6 +3964,164 @@ export default function AccountsDetailsReport({
               </div>
             </div>
           </div>
+
+          {/* Primary 4 Executive KPI Cards: Total Collection, New Payment, Re-Payment, Sale Volume */}
+          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+            {/* Card 1: Total Collection */}
+            <Col xs={24} sm={12} md={12} lg={6}>
+              <div className="presales_stat_card">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">Total Collection</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#059669", marginTop: 2 }}
+                    >
+                      {formatINR(parsedData.totals.total_collection)}
+                    </h3>
+                  </div>
+                  <div
+                    className="presales_stat_icon_wrapper"
+                    style={{ background: "#ecfdf5", color: "#059669" }}
+                  >
+                    <TbTargetArrow size={19} />
+                  </div>
+                </div>
+                <div className="presales_card_bottom">
+                  <span
+                    className="presales_badge"
+                    style={{
+                      background: "#ecfdf5",
+                      color: "#047857",
+                      border: "1px solid #a7f3d0",
+                    }}
+                  >
+                    {isMonthWise ? "Monthly Avg" : "Daily Avg"}:{" "}
+                    {formatINR(parsedData.totals.daily_coll_avg)}
+                  </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 2: New Payment */}
+            <Col xs={24} sm={12} md={12} lg={6}>
+              <div className="presales_stat_card">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">New Payment</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#0284c7", marginTop: 2 }}
+                    >
+                      {formatINR(parsedData.totals.new_payment)}
+                    </h3>
+                  </div>
+                  <div
+                    className="presales_stat_icon_wrapper"
+                    style={{ background: "#f0f9ff", color: "#0284c7" }}
+                  >
+                    <LuIndianRupee size={18} />
+                  </div>
+                </div>
+                <div className="presales_card_bottom">
+                  <span
+                    className="presales_badge"
+                    style={{
+                      background: "#f0f9ff",
+                      color: "#0369a1",
+                      border: "1px solid #bae6fd",
+                    }}
+                  >
+                    {(parsedData.totals.total_collection > 0
+                      ? (
+                          (parsedData.totals.new_payment /
+                            parsedData.totals.total_collection) *
+                          100
+                        ).toFixed(1)
+                      : "0.0")}
+                    % of Total Coll
+                  </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 3: Re-Payment */}
+            <Col xs={24} sm={12} md={12} lg={6}>
+              <div className="presales_stat_card">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">Re-Payment</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#ea580c", marginTop: 2 }}
+                    >
+                      {formatINR(parsedData.totals.re_payment)}
+                    </h3>
+                  </div>
+                  <div
+                    className="presales_stat_icon_wrapper"
+                    style={{ background: "#fff7ed", color: "#ea580c" }}
+                  >
+                    <LuRefreshCw size={18} />
+                  </div>
+                </div>
+                <div className="presales_card_bottom">
+                  <span
+                    className="presales_badge"
+                    style={{
+                      background: "#fff7ed",
+                      color: "#c2410c",
+                      border: "1px solid #fed7aa",
+                    }}
+                  >
+                    {(parsedData.totals.total_collection > 0
+                      ? (
+                          (parsedData.totals.re_payment /
+                            parsedData.totals.total_collection) *
+                          100
+                        ).toFixed(1)
+                      : "0.0")}
+                    % of Total Coll
+                  </span>
+                </div>
+              </div>
+            </Col>
+
+            {/* Card 4: Sale Volume */}
+            <Col xs={24} sm={12} md={12} lg={6}>
+              <div className="presales_stat_card">
+                <div className="presales_card_top" style={{ marginBottom: 8 }}>
+                  <div>
+                    <p className="presales_stat_label">Sale Volume</p>
+                    <h3
+                      className="presales_stat_value"
+                      style={{ color: "#4f46e5", marginTop: 2 }}
+                    >
+                      {formatINR(parsedData.totals.sale_volume)}
+                    </h3>
+                  </div>
+                  <div
+                    className="presales_stat_icon_wrapper"
+                    style={{ background: "#eef2ff", color: "#4f46e5" }}
+                  >
+                    <FiTrendingUp size={19} />
+                  </div>
+                </div>
+                <div className="presales_card_bottom">
+                  <span className="presales_badge presales_avg_badge">
+                    <HiOutlineSparkles size={12} />
+                    <span className="presales_avg_label">Avg/Adm:</span>
+                    <strong className="presales_avg_val">
+                      {formatINR(parsedData.totals.avg_ticket)}
+                    </strong>
+                  </span>
+                  <span className="presales_stat_subtext">
+                    {formatCount(parsedData.totals.customer_count)} admissions
+                  </span>
+                </div>
+              </div>
+            </Col>
+          </Row>
 
           {/* Interactive Ledger Card */}
           <div className="accounts_details_ledger_card">
@@ -4325,40 +4339,40 @@ export default function AccountsDetailsReport({
                           <Table.Summary.Cell index={1}>
                             GRAND TOTAL
                           </Table.Summary.Cell>
-                          <Table.Summary.Cell index={2} align="right">
-                            <span style={{ color: "#4f46e5" }}>
-                              {formatINR(parsedData.totals.sale_volume)}
-                            </span>
+                          <Table.Summary.Cell index={2} align="center">
+                            <Tag color="success" style={{ margin: 0 }}>
+                              ✓ {formatINR(parsedData.totals.verified)}
+                            </Tag>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={3} align="right">
-                            <span style={{ color: "#c026d3" }}>
-                              {formatINR(parsedData.totals.collection)}
-                            </span>
-                          </Table.Summary.Cell>
-                          <Table.Summary.Cell index={4} align="right">
-                            <span style={{ color: "#dc2626" }}>
-                              {formatINR(parsedData.totals.pending_payment)}
-                            </span>
-                          </Table.Summary.Cell>
-                          <Table.Summary.Cell index={5} align="right">
-                            <span style={{ color: "#0284c7" }}>
-                              {formatINR(parsedData.totals.new_payment)}
-                            </span>
-                          </Table.Summary.Cell>
-                          <Table.Summary.Cell index={6} align="right">
-                            <span style={{ color: "#ea580c" }}>
-                              {formatINR(parsedData.totals.re_payment)}
-                            </span>
-                          </Table.Summary.Cell>
-                          <Table.Summary.Cell index={7} align="right">
                             <span style={{ color: "#059669" }}>
                               {formatINR(parsedData.totals.total_collection)}
                             </span>
                           </Table.Summary.Cell>
-                          <Table.Summary.Cell index={8} align="center">
-                            <Tag color="success" style={{ margin: 0 }}>
-                              ✓ {formatINR(parsedData.totals.verified)}
-                            </Tag>
+                          <Table.Summary.Cell index={4} align="right">
+                            <span style={{ color: "#0284c7" }}>
+                              {formatINR(parsedData.totals.new_payment)}
+                            </span>
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={5} align="right">
+                            <span style={{ color: "#ea580c" }}>
+                              {formatINR(parsedData.totals.re_payment)}
+                            </span>
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={6} align="right">
+                            <span style={{ color: "#4f46e5" }}>
+                              {formatINR(parsedData.totals.sale_volume)}
+                            </span>
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={7} align="right">
+                            <span style={{ color: "#c026d3" }}>
+                              {formatINR(parsedData.totals.collection)}
+                            </span>
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={8} align="right">
+                            <span style={{ color: "#dc2626" }}>
+                              {formatINR(parsedData.totals.pending_payment)}
+                            </span>
                           </Table.Summary.Cell>
                         </Table.Summary.Row>
                       </Table.Summary>
@@ -4609,6 +4623,23 @@ export default function AccountsDetailsReport({
                               ALL BRANCHES ({filteredBranches.length})
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={4} align="right">
+                              <span style={{ color: "#059669" }}>
+                                {formatINR(
+                                  branchGroupedTotals.total_collection,
+                                )}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={5} align="right">
+                              <span style={{ color: "#0284c7" }}>
+                                {formatINR(branchGroupedTotals.new_payment)}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={6} align="right">
+                              <span style={{ color: "#ea580c" }}>
+                                {formatINR(branchGroupedTotals.re_payment)}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={7} align="right">
                               <div>
                                 <div style={{ color: "#4f46e5" }}>
                                   {formatINR(branchGroupedTotals.sale_volume)}
@@ -4629,31 +4660,14 @@ export default function AccountsDetailsReport({
                                 )}
                               </div>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={5} align="right">
+                            <Table.Summary.Cell index={8} align="right">
                               <span style={{ color: "#c026d3" }}>
                                 {formatINR(branchGroupedTotals.collection)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={6} align="right">
+                            <Table.Summary.Cell index={9} align="right">
                               <span style={{ color: "#dc2626" }}>
                                 {formatINR(branchGroupedTotals.pending_payment)}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={7} align="right">
-                              <span style={{ color: "#0284c7" }}>
-                                {formatINR(branchGroupedTotals.new_payment)}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={8} align="right">
-                              <span style={{ color: "#ea580c" }}>
-                                {formatINR(branchGroupedTotals.re_payment)}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={9} align="right">
-                              <span style={{ color: "#059669" }}>
-                                {formatINR(
-                                  branchGroupedTotals.total_collection,
-                                )}
                               </span>
                             </Table.Summary.Cell>
                           </Table.Summary.Row>
@@ -4842,6 +4856,23 @@ export default function AccountsDetailsReport({
                               TOTAL ({filteredCounsellors.length} Users)
                             </Table.Summary.Cell>
                             <Table.Summary.Cell index={5} align="right">
+                              <span style={{ color: "#059669" }}>
+                                {formatINR(
+                                  counsellorGroupedTotals.total_collection,
+                                )}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={6} align="right">
+                              <span style={{ color: "#0284c7" }}>
+                                {formatINR(counsellorGroupedTotals.new_payment)}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={7} align="right">
+                              <span style={{ color: "#ea580c" }}>
+                                {formatINR(counsellorGroupedTotals.re_payment)}
+                              </span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={8} align="right">
                               <div>
                                 <div style={{ color: "#4f46e5" }}>
                                   {formatINR(
@@ -4864,32 +4895,15 @@ export default function AccountsDetailsReport({
                                 )}
                               </div>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={6} align="right">
+                            <Table.Summary.Cell index={9} align="right">
                               <span style={{ color: "#c026d3" }}>
                                 {formatINR(counsellorGroupedTotals.collection)}
                               </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={7} align="right">
+                            <Table.Summary.Cell index={10} align="right">
                               <span style={{ color: "#dc2626" }}>
                                 {formatINR(
                                   counsellorGroupedTotals.pending_payment,
-                                )}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={8} align="right">
-                              <span style={{ color: "#0284c7" }}>
-                                {formatINR(counsellorGroupedTotals.new_payment)}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={9} align="right">
-                              <span style={{ color: "#ea580c" }}>
-                                {formatINR(counsellorGroupedTotals.re_payment)}
-                              </span>
-                            </Table.Summary.Cell>
-                            <Table.Summary.Cell index={10} align="right">
-                              <span style={{ color: "#059669" }}>
-                                {formatINR(
-                                  counsellorGroupedTotals.total_collection,
                                 )}
                               </span>
                             </Table.Summary.Cell>
@@ -5925,7 +5939,7 @@ export default function AccountsDetailsReport({
             // SECTION 1: KPI Summary & Daily Date-Wise Ledger
             // -----------------------------------------------------------------
             const dailyList = parsedData.dailySummary || [];
-            const dailyFirstLimit = 34;
+            const dailyFirstLimit = 30;
             const dailyContLimit = 40;
             const dailyChunks = [];
             if (dailyList.length <= dailyFirstLimit) {
@@ -6043,7 +6057,72 @@ export default function AccountsDetailsReport({
                           </div>
                         </div>
 
-                        {/* 6 KPI Cards */}
+                        {/* Payment Verification & Audit Status Strip + 6 KPI Cards */}
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(3, 1fr)",
+                            gap: 6,
+                            marginBottom: 8,
+                          }}
+                        >
+                          {[
+                            {
+                              label: "VERIFIED PAYMENTS",
+                              val: formatINR(parsedData.totals.verified),
+                              color: "#059669",
+                              bg: "#ecfdf5",
+                              border: "#a7f3d0",
+                            },
+                            {
+                              label: "NEED TO VERIFY",
+                              val: formatINR(parsedData.totals.need_to_verify),
+                              color: "#d97706",
+                              bg: "#fffbeb",
+                              border: "#fde68a",
+                            },
+                            {
+                              label: "REJECTED PAYMENTS",
+                              val: formatINR(parsedData.totals.rejected),
+                              color: "#dc2626",
+                              bg: "#fef2f2",
+                              border: "#fecaca",
+                            },
+                          ].map((v) => (
+                            <div
+                              key={v.label}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                background: v.bg,
+                                border: `1px solid ${v.border}`,
+                                borderRadius: 6,
+                                padding: "5px 9px",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 7.5,
+                                  fontWeight: 700,
+                                  color: "#475569",
+                                }}
+                              >
+                                {v.label}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 800,
+                                  color: v.color,
+                                }}
+                              >
+                                {v.val}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
                         <div
                           style={{
                             display: "grid",
@@ -6053,6 +6132,26 @@ export default function AccountsDetailsReport({
                           }}
                         >
                           {[
+                            {
+                              label: "TOTAL COLLECTION",
+                              val: formatINR(
+                                parsedData.totals.total_collection,
+                              ),
+                              color: "#059669",
+                              bg: "#ecfdf5",
+                            },
+                            {
+                              label: "NEW PAYMENT",
+                              val: formatINR(parsedData.totals.new_payment),
+                              color: "#0284c7",
+                              bg: "#e0f2fe",
+                            },
+                            {
+                              label: "RE-PAYMENT",
+                              val: formatINR(parsedData.totals.re_payment),
+                              color: "#ea580c",
+                              bg: "#fff7ed",
+                            },
                             {
                               label: "SALE VOLUME",
                               val: formatINR(parsedData.totals.sale_volume),
@@ -6070,26 +6169,6 @@ export default function AccountsDetailsReport({
                               val: formatINR(parsedData.totals.pending_payment),
                               color: "#dc2626",
                               bg: "#fef2f2",
-                            },
-                            {
-                              label: "NEW PAYMENT",
-                              val: formatINR(parsedData.totals.new_payment),
-                              color: "#0284c7",
-                              bg: "#e0f2fe",
-                            },
-                            {
-                              label: "RE-PAYMENT",
-                              val: formatINR(parsedData.totals.re_payment),
-                              color: "#ea580c",
-                              bg: "#fff7ed",
-                            },
-                            {
-                              label: "TOTAL COLLECTION",
-                              val: formatINR(
-                                parsedData.totals.total_collection,
-                              ),
-                              color: "#059669",
-                              bg: "#ecfdf5",
                             },
                           ].map((k) => (
                             <div
@@ -6149,6 +6228,21 @@ export default function AccountsDetailsReport({
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
                           >
+                            Total Coll.
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            New Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Re-Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
                             Sale Vol.
                           </th>
                           <th
@@ -6176,21 +6270,6 @@ export default function AccountsDetailsReport({
                           >
                             Pending
                           </th>
-                          <th
-                            style={{ padding: "6px 6px", textAlign: "right" }}
-                          >
-                            New Pay
-                          </th>
-                          <th
-                            style={{ padding: "6px 6px", textAlign: "right" }}
-                          >
-                            Re-Pay
-                          </th>
-                          <th
-                            style={{ padding: "6px 6px", textAlign: "right" }}
-                          >
-                            Total Coll.
-                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -6205,6 +6284,26 @@ export default function AccountsDetailsReport({
                             <td style={{ padding: "5px 6px", fontWeight: 600 }}>
                               {d.displayDate}
                               {d.weekday ? ` (${d.weekday})` : ""}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(d.total_collection)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(d.re_payment)}
                             </td>
                             <td
                               style={{
@@ -6252,26 +6351,6 @@ export default function AccountsDetailsReport({
                             >
                               {formatINR(d.pending_payment)}
                             </td>
-                            <td
-                              style={{ padding: "5px 6px", textAlign: "right" }}
-                            >
-                              {formatINR(d.new_payment)}
-                            </td>
-                            <td
-                              style={{ padding: "5px 6px", textAlign: "right" }}
-                            >
-                              {formatINR(d.re_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5px 6px",
-                                textAlign: "right",
-                                color: "#059669",
-                                fontWeight: 700,
-                              }}
-                            >
-                              {formatINR(d.total_collection)}
-                            </td>
                           </tr>
                         ))}
 
@@ -6287,6 +6366,31 @@ export default function AccountsDetailsReport({
                               style={{ padding: "5.5px 6px", color: "#1e1b4b" }}
                             >
                               GRAND TOTAL
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.total_collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.new_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 6px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.re_payment)}
                             </td>
                             <td
                               style={{
@@ -6339,31 +6443,6 @@ export default function AccountsDetailsReport({
                             >
                               {formatINR(parsedData.totals.pending_payment)}
                             </td>
-                            <td
-                              style={{
-                                padding: "5.5px 6px",
-                                textAlign: "right",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.new_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5.5px 6px",
-                                textAlign: "right",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.re_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5.5px 6px",
-                                textAlign: "right",
-                                color: "#059669",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.total_collection)}
-                            </td>
                           </tr>
                         )}
                       </tbody>
@@ -6414,24 +6493,9 @@ export default function AccountsDetailsReport({
                             Region
                           </th>
                           <th
-                            style={{ padding: "6px 6px", textAlign: "center" }}
-                          >
-                            Adm.
-                          </th>
-                          <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
                           >
-                            Sale Vol.
-                          </th>
-                          <th
-                            style={{ padding: "6px 6px", textAlign: "right" }}
-                          >
-                            Collection
-                          </th>
-                          <th
-                            style={{ padding: "6px 6px", textAlign: "right" }}
-                          >
-                            Pending
+                            Total Coll.
                           </th>
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
@@ -6446,7 +6510,22 @@ export default function AccountsDetailsReport({
                           <th
                             style={{ padding: "6px 6px", textAlign: "right" }}
                           >
-                            Total Coll.
+                            Sale Vol.
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "center" }}
+                          >
+                            Adm.
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Collection
+                          </th>
+                          <th
+                            style={{ padding: "6px 6px", textAlign: "right" }}
+                          >
+                            Pending
                           </th>
                         </tr>
                       </thead>
@@ -6473,10 +6552,22 @@ export default function AccountsDetailsReport({
                             <td
                               style={{
                                 padding: "5px 6px",
-                                textAlign: "center",
+                                textAlign: "right",
+                                color: "#059669",
+                                fontWeight: 700,
                               }}
                             >
-                              {b.customer_count}
+                              {formatINR(b.total_collection)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(b.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "5px 6px", textAlign: "right" }}
+                            >
+                              {formatINR(b.re_payment)}
                             </td>
                             <td
                               style={{
@@ -6487,6 +6578,14 @@ export default function AccountsDetailsReport({
                               }}
                             >
                               {formatINR(b.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5px 6px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {b.customer_count}
                             </td>
                             <td
                               style={{
@@ -6505,26 +6604,6 @@ export default function AccountsDetailsReport({
                               }}
                             >
                               {formatINR(b.pending_payment)}
-                            </td>
-                            <td
-                              style={{ padding: "5px 6px", textAlign: "right" }}
-                            >
-                              {formatINR(b.new_payment)}
-                            </td>
-                            <td
-                              style={{ padding: "5px 6px", textAlign: "right" }}
-                            >
-                              {formatINR(b.re_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5px 6px",
-                                textAlign: "right",
-                                color: "#059669",
-                                fontWeight: 700,
-                              }}
-                            >
-                              {formatINR(b.total_collection)}
                             </td>
                           </tr>
                         ))}
@@ -6546,37 +6625,11 @@ export default function AccountsDetailsReport({
                             <td
                               style={{
                                 padding: "6px 6px",
-                                textAlign: "center",
-                              }}
-                            >
-                              {formatCount(parsedData.totals.customer_count)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "6px 6px",
                                 textAlign: "right",
-                                color: "#4f46e5",
+                                color: "#059669",
                               }}
                             >
-                              {formatINR(parsedData.totals.sale_volume)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "6px 6px",
-                                textAlign: "right",
-                                color: "#c026d3",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.collection)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "6px 6px",
-                                textAlign: "right",
-                                color: "#dc2626",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.pending_payment)}
+                              {formatINR(parsedData.totals.total_collection)}
                             </td>
                             <td
                               style={{
@@ -6598,10 +6651,36 @@ export default function AccountsDetailsReport({
                               style={{
                                 padding: "6px 6px",
                                 textAlign: "right",
-                                color: "#059669",
+                                color: "#4f46e5",
                               }}
                             >
-                              {formatINR(parsedData.totals.total_collection)}
+                              {formatINR(parsedData.totals.sale_volume)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "center",
+                              }}
+                            >
+                              {formatCount(parsedData.totals.customer_count)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#c026d3",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "6px 6px",
+                                textAlign: "right",
+                                color: "#dc2626",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.pending_payment)}
                             </td>
                           </tr>
                         )}
@@ -7188,6 +7267,21 @@ export default function AccountsDetailsReport({
                           <th
                             style={{ padding: "6px 5px", textAlign: "right" }}
                           >
+                            Total Coll.
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            New Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
+                            Re-Pay
+                          </th>
+                          <th
+                            style={{ padding: "6px 5px", textAlign: "right" }}
+                          >
                             Sale Vol.
                           </th>
                           <th
@@ -7204,21 +7298,6 @@ export default function AccountsDetailsReport({
                             style={{ padding: "6px 5px", textAlign: "right" }}
                           >
                             Pending
-                          </th>
-                          <th
-                            style={{ padding: "6px 5px", textAlign: "right" }}
-                          >
-                            New Pay
-                          </th>
-                          <th
-                            style={{ padding: "6px 5px", textAlign: "right" }}
-                          >
-                            Re-Pay
-                          </th>
-                          <th
-                            style={{ padding: "6px 5px", textAlign: "right" }}
-                          >
-                            Total Coll.
                           </th>
                         </tr>
                       </thead>
@@ -7247,6 +7326,26 @@ export default function AccountsDetailsReport({
                               style={{ padding: "4px 5px", color: "#475569" }}
                             >
                               {u.branch_name}
+                            </td>
+                            <td
+                              style={{
+                                padding: "4px 5px",
+                                textAlign: "right",
+                                color: "#059669",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {formatINR(u.total_collection)}
+                            </td>
+                            <td
+                              style={{ padding: "4px 5px", textAlign: "right" }}
+                            >
+                              {formatINR(u.new_payment)}
+                            </td>
+                            <td
+                              style={{ padding: "4px 5px", textAlign: "right" }}
+                            >
+                              {formatINR(u.re_payment)}
                             </td>
                             <td
                               style={{
@@ -7284,26 +7383,6 @@ export default function AccountsDetailsReport({
                             >
                               {formatINR(u.pending_payment)}
                             </td>
-                            <td
-                              style={{ padding: "4px 5px", textAlign: "right" }}
-                            >
-                              {formatINR(u.new_payment)}
-                            </td>
-                            <td
-                              style={{ padding: "4px 5px", textAlign: "right" }}
-                            >
-                              {formatINR(u.re_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "4px 5px",
-                                textAlign: "right",
-                                color: "#059669",
-                                fontWeight: 700,
-                              }}
-                            >
-                              {formatINR(u.total_collection)}
-                            </td>
                           </tr>
                         ))}
 
@@ -7320,6 +7399,31 @@ export default function AccountsDetailsReport({
                               style={{ padding: "5.5px 5px", color: "#1e1b4b" }}
                             >
                               GRAND TOTAL ({usersList.length} Users)
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                                color: "#059669",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.total_collection)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.new_payment)}
+                            </td>
+                            <td
+                              style={{
+                                padding: "5.5px 5px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {formatINR(parsedData.totals.re_payment)}
                             </td>
                             <td
                               style={{
@@ -7360,31 +7464,6 @@ export default function AccountsDetailsReport({
                               }}
                             >
                               {formatINR(parsedData.totals.pending_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5.5px 5px",
-                                textAlign: "right",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.new_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5.5px 5px",
-                                textAlign: "right",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.re_payment)}
-                            </td>
-                            <td
-                              style={{
-                                padding: "5.5px 5px",
-                                textAlign: "right",
-                                color: "#059669",
-                              }}
-                            >
-                              {formatINR(parsedData.totals.total_collection)}
                             </td>
                           </tr>
                         )}

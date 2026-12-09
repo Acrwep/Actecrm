@@ -9,8 +9,10 @@ import PostSalesReport from "./PostSalesReport";
 import AccountsReport from "./AccountsReport";
 import TrainerPaymentReport from "./TrainerPaymentReport";
 import ServerReport from "./ServerReport";
+import TicketsReport from "./TicketsReport";
 import { FiUsers, FiAlertCircle, FiArrowRight } from "react-icons/fi";
 import { FaIndianRupeeSign, FaMoneyBillWave } from "react-icons/fa6";
+import { IoTicketOutline } from "react-icons/io5";
 import {
   HiOutlineAcademicCap,
   HiOutlineClipboardDocumentCheck,
@@ -19,6 +21,7 @@ import {
 import { TbReportAnalytics } from "react-icons/tb";
 import {
   getNewReportsSummaryCounts,
+  getTicketsReportsCounts,
   getRoles,
   getUsersByTheirRole,
 } from "../ApiService/action";
@@ -149,6 +152,15 @@ export default function NewReports() {
       icon: <HiOutlineServerStack />,
       theme: "server",
     },
+    {
+      id: "tickets",
+      title: "Tickets Report",
+      permission: "Tickets Report",
+      countKey: "total_tickets_counts",
+      subtext: "Support & Escalations",
+      icon: <IoTicketOutline />,
+      theme: "tickets",
+    },
   ];
 
   const visibleReportCards = reportCards.filter((card) =>
@@ -254,10 +266,25 @@ export default function NewReports() {
     };
 
     try {
-      const summary_response = await getNewReportsSummaryCounts(payload);
+      const shouldFetchTickets = permissions.includes("Tickets Report");
+      const [summary_response, tickets_response] = await Promise.all([
+        getNewReportsSummaryCounts(payload),
+        shouldFetchTickets
+          ? getTicketsReportsCounts({
+              ...(formattedStartDate && { start_date: formattedStartDate }),
+              ...(formattedEndDate && { end_date: formattedEndDate }),
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       console.log("summary response", summary_response);
       const summary_counts =
         summary_response?.data?.data?.bucket_counts || null;
+      const ticketsStatusRow =
+        tickets_response?.data?.data?.statusCount?.[0] || null;
+      const ticketsTotal =
+        summary_counts?.total_tickets_counts ??
+        ticketsStatusRow?.total_tickets_counts ??
+        0;
 
       setSummaryCounts({
         total_leads: summary_counts?.all || 0,
@@ -267,6 +294,7 @@ export default function NewReports() {
         total_trainerPayment_count:
           summary_counts?.total_trainerPayment_count || 0,
         server_total: summary_counts?.all_server_trans_counts || 0,
+        total_tickets_counts: ticketsTotal,
       });
     } catch (error) {
       setSummaryCounts(null);
@@ -295,6 +323,8 @@ export default function NewReports() {
       setActiveReport("trainer_payments");
     } else if (card.id === "server") {
       setActiveReport("server");
+    } else if (card.id === "tickets") {
+      setActiveReport("tickets");
     } else {
       message.info(`${card.title} is coming soon`);
     }
@@ -382,6 +412,16 @@ export default function NewReports() {
         onBack={() => setActiveReport(null)}
         summaryStartAndEndDate={selectedDates}
         roleIds={roleIds}
+      />
+    );
+  }
+
+  // If user selected the Tickets report, render TicketsReport
+  if (activeReport === "tickets" && permissions.includes("Tickets Report")) {
+    return (
+      <TicketsReport
+        onBack={() => setActiveReport(null)}
+        summaryStartAndEndDate={selectedDates}
       />
     );
   }
